@@ -49,9 +49,16 @@ o.bind("SUPER + ALT + D", "Dictionary", os.getenv("HOME") .. "/.local/bin/lookup
   type a word.
 - **From a terminal:** `lookup serendipity`
 
-### Wikipedia (online, opt-in)
+Every lookup also consults English Wikipedia and appends the top article **after** the
+offline entries, the way macOS Lookup shows a dictionary and an encyclopedia in one
+panel. That is what makes proper nouns work: `Google` is in no bilingual dictionary,
+but the Wikipedia section answers it. The offline dictionaries always come first, and a
+slow or missing network never blocks or breaks a lookup — the section is simply left
+out. Pass `--no-wiki` to stay entirely offline.
 
-Search English Wikipedia for people, places, and other topics:
+### Wikipedia search (online)
+
+For browsing several candidate articles rather than the top one:
 
 ```bash
 lookup --wiki "Mario Balloteli"        # numbered choices in your terminal
@@ -70,11 +77,10 @@ default browser and closes the popup. Esc in a menu or input prompt cancels.
 The terminal version offers the same actions as numbered choices.
 
 Wikipedia mode requires internet access, but **does not require dictionary setup**.
-Only explicit `--wiki` searches go online; ordinary dictionary lookups never fall
-back to Wikipedia. Queries are sent to English Wikipedia's API. Results are not
-cached. Wikipedia introductions are excerpts, not full articles, and include a
-source link and [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)
-attribution.
+Queries are sent to English Wikipedia's API and results are not cached, so word
+lookups leave your machine unless you pass `--no-wiki`. Introductions are excerpts,
+not full articles, and carry a source link and
+[CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) attribution.
 
 You can bind a separate key to `lookup-popup --wiki`, leaving your dictionary binding
 unchanged.

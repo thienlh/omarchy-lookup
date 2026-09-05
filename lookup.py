@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import textwrap
 import unicodedata
 import urllib.error
 import urllib.parse
@@ -199,19 +200,24 @@ def clean_query(text):
 BOLD, DIM, CYAN, YELLOW, RESET = "\033[1m", "\033[2m", "\033[36m", "\033[33m", "\033[0m"
 
 
-def render(rows, suggestions, query, matched, color):
+def render(rows, suggestions, query, matched, color, article=None):
     b, d, c, y, r = (BOLD, DIM, CYAN, YELLOW, RESET) if color else ("",) * 5
     out = []
     if rows and matched.lower() != query.lower():
         out.append(f"{d}{query} → {matched}{r}")
         out.append("")
     if not rows:
-        out.append(f"{b}{query}{r} — không tìm thấy / not found")
+        # Wikipedia counts as a hit, so "not found" only when nothing matched at all.
+        if not article:
+            out.append(f"{b}{query}{r} — không tìm thấy / not found")
         if suggestions:
-            out.append("")
+            if out:
+                out.append("")
             out.append(f"{d}Có phải bạn tìm / did you mean:{r}")
             out.extend(f"  {c}{s}{r}" for s in suggestions)
-        return "\n".join(out)
+        if not article:
+            return "\n".join(out)
+        out.append("")
     for dict_name, word, body in rows:
         ipa, entry = "", []
         for line in body.splitlines():
@@ -236,11 +242,20 @@ def render(rows, suggestions, query, matched, color):
         out.append(f"{head}  {d}[{dict_name}]{r}")
         out.extend(entry)
         out.append("")
+    if article:
+        # Last, so the offline dictionaries always come first.
+        out.append(f"{b}{c}{article['title']}{r}  {d}[Wikipedia]{r}")
+        out.append(textwrap.fill(article["extract"], width=76, initial_indent="  ", subsequent_indent="  "))
+        out.append(f"  {d}CC BY-SA 4.0 · {article['url']}{r}")
     return "\n".join(out).rstrip()
 
 
 WIKI_API = "https://en.wikipedia.org/w/api.php"
 WIKI_TIMEOUT = 10
+# The inline section blocks the popup, so it gets a tighter budget and a shorter
+# extract than the dedicated --wiki mode.
+WIKI_INLINE_TIMEOUT = 4
+WIKI_INLINE_CHARS = 600
 WIKI_USER_AGENT = "omarchy-lookup/0.1.0 (https://github.com/thienlh/omarchy-lookup)"
 
 
@@ -253,14 +268,19 @@ def wiki_text(text):
     return "".join(c for c in text if c in "\n\t" or not unicodedata.category(c).startswith("C"))
 
 
-def wiki_request(**params):
+def wiki_url(title):
+    # Always built from the resolved title, never from a URL in the response.
+    return "https://en.wikipedia.org/wiki/" + urllib.parse.quote(title.replace(" ", "_"), safe="")
+
+
+def wiki_request(timeout=WIKI_TIMEOUT, **params):
     params.update(action="query", format="json", formatversion=2, maxlag=5)
     request = urllib.request.Request(
         WIKI_API + "?" + urllib.parse.urlencode(params),
         headers={"User-Agent": WIKI_USER_AGENT},
     )
     try:
-        with urllib.request.urlopen(request, timeout=WIKI_TIMEOUT) as response:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
             data = json.load(response)
     except (urllib.error.URLError, OSError) as exc:
         if isinstance(exc, urllib.error.HTTPError):
@@ -314,13 +334,33 @@ def wiki_article(pageid):
             raise ValueError
     except (KeyError, IndexError, TypeError, ValueError, AttributeError) as exc:
         raise WikipediaError("That Wikipedia article is unavailable. Try another search.") from exc
-    # Construct the link from the resolved title, never an arbitrary server URL.
-    url = "https://en.wikipedia.org/wiki/" + urllib.parse.quote(title.replace(" ", "_"), safe="")
     return {
         "title": wiki_text(title),
         "extract": wiki_text(extract).strip() or "No introduction available. Open the full article to read more.",
-        "url": url,
+        "url": wiki_url(title),
     }
+
+
+def wiki_summary(query):
+    """Top article for a query, or None. Never raises: it is an optional extra."""
+    try:
+        data = wiki_request(
+            timeout=WIKI_INLINE_TIMEOUT,
+            # One round trip: search and extract in a single request, so the
+            # popup is not held up by two.
+            generator="search", gsrsearch=query, gsrnamespace=0, gsrlimit=1,
+            prop="extracts", exintro=1, explaintext=1, exchars=WIKI_INLINE_CHARS,
+            redirects=1,
+        )
+        page = data["query"]["pages"][0]
+        title, extract = page["title"], page.get("extract", "")
+        if "missing" in page or not isinstance(title, str) or not title:
+            return None
+        if not isinstance(extract, str) or not wiki_text(extract).strip():
+            return None
+        return {"title": wiki_text(title), "extract": wiki_text(extract).strip(), "url": wiki_url(title)}
+    except (WikipediaError, KeyError, IndexError, TypeError, ValueError, AttributeError):
+        return None
 
 
 def render_wikipedia(article, color):
@@ -426,6 +466,7 @@ def wikipedia_main(query, color, popup):
 def main():
     parser = argparse.ArgumentParser(description="Offline dictionary lookup, or opt-in English Wikipedia search.")
     parser.add_argument("--wiki", action="store_true", help="search English Wikipedia (requires internet)")
+    parser.add_argument("--no-wiki", action="store_true", help="skip the Wikipedia section, stay fully offline")
     parser.add_argument("--color", action="store_true", help="use ANSI colors")
     parser.add_argument("--popup", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("query", nargs="*", metavar="WORD", help="word, Wikipedia query, or fetch/build/setup")
@@ -462,9 +503,10 @@ def main():
     con = sqlite3.connect(f"file:{DB}?mode=ro", uri=True)
     try:
         rows, suggestions, matched = search(con, query)
-        print(render(rows, suggestions, query, matched, color))
     finally:
         con.close()
+    article = None if options.no_wiki else wiki_summary(query)
+    print(render(rows, suggestions, query, matched, color, article))
 
 
 if __name__ == "__main__":

@@ -325,22 +325,56 @@ class TestWikipediaCLI(unittest.TestCase):
             ):
                 app.main()
 
-    def test_dictionary_lookup_never_calls_wikipedia(self):
+    def dictionary_index(self, tmp):
+        db = os.path.join(tmp, "index.db")
+        con = sqlite3.connect(db)
+        con.execute("CREATE TABLE entries(dict TEXT, word TEXT, lword TEXT, norm TEXT, body TEXT)")
+        con.execute("INSERT INTO entries VALUES('Test', 'word', 'word', 'word', 'Definition')")
+        con.commit()
+        con.close()
+        return db
+
+    def test_dictionary_lookup_appends_wikipedia_after_the_offline_entries(self):
+        article = {"title": "Word", "extract": "A unit of language.",
+                   "url": "https://en.wikipedia.org/wiki/Word"}
         with tempfile.TemporaryDirectory() as tmp:
-            db = os.path.join(tmp, "index.db")
-            con = sqlite3.connect(db)
-            con.execute("CREATE TABLE entries(dict TEXT, word TEXT, lword TEXT, norm TEXT, body TEXT)")
-            con.execute("INSERT INTO entries VALUES('Test', 'word', 'word', 'word', 'Definition')")
-            con.commit()
-            con.close()
-            with mock.patch.object(app, "DB", db), mock.patch.object(app, "wiki_request") as request:
-                with (
-                    mock.patch.object(sys, "argv", ["lookup", "word"]),
-                    contextlib.redirect_stdout(io.StringIO()) as out,
-                ):
-                    app.main()
-                request.assert_not_called()
+            with (
+                mock.patch.object(app, "DB", self.dictionary_index(tmp)),
+                mock.patch.object(app, "wiki_summary", return_value=article) as summary,
+                mock.patch.object(sys, "argv", ["lookup", "word"]),
+                contextlib.redirect_stdout(io.StringIO()) as out,
+            ):
+                app.main()
+            summary.assert_called_once_with("word")
+        text = out.getvalue()
+        self.assertIn("Definition", text)
+        # Offline first: Wikipedia is the lowest-priority source.
+        self.assertLess(text.index("Definition"), text.index("[Wikipedia]"))
+
+    def test_no_wiki_flag_stays_fully_offline(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with (
+                mock.patch.object(app, "DB", self.dictionary_index(tmp)),
+                mock.patch.object(app, "wiki_request") as request,
+                mock.patch.object(sys, "argv", ["lookup", "--no-wiki", "word"]),
+                contextlib.redirect_stdout(io.StringIO()) as out,
+            ):
+                app.main()
+            request.assert_not_called()
         self.assertIn("Definition", out.getvalue())
+        self.assertNotIn("[Wikipedia]", out.getvalue())
+
+    def test_an_unreachable_wikipedia_never_breaks_a_lookup(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with (
+                mock.patch.object(app, "DB", self.dictionary_index(tmp)),
+                mock.patch.object(app, "wiki_request", side_effect=app.WikipediaError("offline")),
+                mock.patch.object(sys, "argv", ["lookup", "word"]),
+                contextlib.redirect_stdout(io.StringIO()) as out,
+            ):
+                app.main()
+        self.assertIn("Definition", out.getvalue())
+        self.assertNotIn("[Wikipedia]", out.getvalue())
 
     def test_literal_wiki_flag_is_not_an_online_opt_in(self):
         with (

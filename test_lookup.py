@@ -304,6 +304,25 @@ class TestRender(unittest.TestCase):
         out = app.render([("Anh-Việt", "run", "- chạy")], [], "run", "run", color=True)
         self.assertIn("\033", out)
 
+    def test_wikipedia_is_rendered_after_the_dictionaries(self):
+        article = {"title": "Happiness", "extract": "A state of well-being.",
+                   "url": "https://en.wikipedia.org/wiki/Happiness"}
+        out = app.render([("Anh-Việt", "happy", "- vui")], [], "happy", "happy", False, article)
+        self.assertLess(out.index("[Anh-Việt]"), out.index("[Wikipedia]"))
+        self.assertIn("A state of well-being.", out)
+        self.assertIn("CC BY-SA 4.0", out)
+
+    def test_a_wikipedia_only_hit_is_not_reported_as_not_found(self):
+        article = {"title": "Google", "extract": "An American company.",
+                   "url": "https://en.wikipedia.org/wiki/Google"}
+        out = app.render([], [], "Google", "Google", False, article)
+        self.assertNotIn("not found", out)
+        self.assertIn("[Wikipedia]", out)
+
+    def test_still_reports_not_found_when_nothing_matched_anywhere(self):
+        out = app.render([], [], "asdfqwer", "asdfqwer", False, None)
+        self.assertIn("not found", out)
+
 
 class TestBuild(unittest.TestCase):
     def test_builds_a_queryable_index_from_the_data_dir(self):
