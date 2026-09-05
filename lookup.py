@@ -410,16 +410,27 @@ def wiki_choose(options, header, popup):
         print(f"Enter a number from 1 to {len(options)}.")
 
 
-def wiki_show(text, popup):
+def show_pager(text, popup, hint="Esc: return to actions"):
     if not popup:
         print(text)
         return True
     result = subprocess.run(
         ["gum", "pager", "--soft-wrap", "--show-line-numbers=false",
          f"--border-foreground={os.environ.get('BORDER_FOREGROUND', '240')}"],
-        input=text + "\n\nEsc: return to actions", text=True, check=False,
+        input=text + (f"\n\n{hint}" if hint else ""), text=True, check=False,
     )
     return result.returncode == 0
+
+
+def open_in_browser(url, popup):
+    # foot cannot open a URL on click, so reaching the article is an explicit action.
+    try:
+        subprocess.run(
+            ["xdg-open", url], check=True,
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+    except (OSError, subprocess.CalledProcessError):
+        show_pager(f"Could not open the default browser. Open this link manually:\n{url}", popup, hint="")
 
 
 def wikipedia_main(query, color, popup):
@@ -452,25 +463,19 @@ def wikipedia_main(query, color, popup):
                 return
             article = wiki_article(matches[selected][0])
         except WikipediaError as exc:
-            if not wiki_show(str(exc), popup):
+            if not show_pager(str(exc), popup):
                 return
             if wiki_choose(["Search again", "Close"], "Wikipedia", popup) != 0:
                 return
             query = ""
             continue
-        if not wiki_show(render_wikipedia(article, color), popup):
+        if not show_pager(render_wikipedia(article, color), popup):
             return
         action = wiki_choose(
             ["Open full article", "Search again", "Close"], article["title"], popup,
         )
         if action == 0:
-            try:
-                subprocess.run(
-                    ["xdg-open", article["url"]], check=True,
-                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                )
-            except (OSError, subprocess.CalledProcessError):
-                wiki_show(f"Could not open the default browser. Open this link manually:\n{article['url']}", popup)
+            open_in_browser(article["url"], popup)
             return
         if action != 1:
             return
@@ -485,8 +490,6 @@ def main():
     parser.add_argument("--popup", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("query", nargs="*", metavar="WORD", help="word, Wikipedia query, or fetch/build/setup")
     options = parser.parse_args()
-    if options.popup and not options.wiki:
-        parser.error("--popup requires --wiki")
     args, color = options.query, options.color
     if options.wiki:
         try:
@@ -499,11 +502,11 @@ def main():
         commands[args[0]]()
         return
     if not os.path.exists(DB):
-        # Printed on stdout so the popup's pager shows it rather than swallowing it.
         me = os.path.basename(sys.argv[0])
-        print(
+        show_pager(
             f"Chưa có dữ liệu từ điển / no dictionary index yet.\n\n"
-            f"Chạy lệnh này rồi thử lại / run this, then try again:\n\n    {me} setup"
+            f"Chạy lệnh này rồi thử lại / run this, then try again:\n\n    {me} setup",
+            options.popup, hint="",
         )
         return
     query = clean_query(" ".join(args))
@@ -520,7 +523,20 @@ def main():
     finally:
         con.close()
     article = None if options.no_wiki else wiki_summary(query)
-    print(render(rows, suggestions, query, matched, color, article))
+    text = render(rows, suggestions, query, matched, color, article)
+    if not options.popup:
+        print(text)
+        return
+    show_pager(text, True, hint="Esc: Wikipedia actions" if article else "")
+    if not article:
+        return
+    action = wiki_choose(
+        [f"Open {article['title']} in browser", "Search Wikipedia", "Close"], query, True,
+    )
+    if action == 0:
+        open_in_browser(article["url"], True)
+    elif action == 1:
+        wikipedia_main(query, color, True)
 
 
 if __name__ == "__main__":

@@ -178,7 +178,7 @@ class TestWikipediaFlow(unittest.TestCase):
         self.search = self.patch("wiki_search", return_value=(MATCHES, "Mario"))
         self.article = self.patch("wiki_article", return_value=ARTICLE)
         self.choose = self.patch("wiki_choose", side_effect=[0, 2])
-        self.show = self.patch("wiki_show", return_value=True)
+        self.show = self.patch("show_pager", return_value=True)
         self.browser = self.enterContext(mock.patch.object(app.subprocess, "run"))
 
     def patch(self, name, **kwargs):
@@ -291,7 +291,7 @@ class TestWikipediaUI(unittest.TestCase):
             mock.patch.dict(os.environ, {"BORDER_FOREGROUND": "#123456"}),
             mock.patch.object(app.subprocess, "run", return_value=subprocess.CompletedProcess([], 0)) as run,
         ):
-            self.assertTrue(app.wiki_show("Introduction", True))
+            self.assertTrue(app.show_pager("Introduction", True))
         self.assertIn("--border-foreground=#123456", run.call_args.args[0])
         self.assertIn("Esc: return to actions", run.call_args.kwargs["input"])
 
@@ -375,6 +375,47 @@ class TestWikipediaCLI(unittest.TestCase):
                 app.main()
         self.assertIn("Definition", out.getvalue())
         self.assertNotIn("[Wikipedia]", out.getvalue())
+
+    def run_dictionary_popup(self, article, choice):
+        """Run a --popup dictionary lookup, returning (pager calls, choose calls, opened, searched)."""
+        with tempfile.TemporaryDirectory() as tmp:
+            with (
+                mock.patch.object(app, "DB", self.dictionary_index(tmp)),
+                mock.patch.object(app, "wiki_summary", return_value=article),
+                mock.patch.object(app, "show_pager", return_value=True) as pager,
+                mock.patch.object(app, "wiki_choose", return_value=choice) as choose,
+                mock.patch.object(app, "open_in_browser") as opened,
+                mock.patch.object(app, "wikipedia_main") as searched,
+                mock.patch.object(sys, "argv", ["lookup", "--popup", "--color", "word"]),
+            ):
+                app.main()
+        return pager, choose, opened, searched
+
+    def test_popup_offers_actions_when_an_article_is_present(self):
+        pager, choose, opened, searched = self.run_dictionary_popup(ARTICLE, 0)
+        self.assertIn("Esc: Wikipedia actions", pager.call_args.kwargs["hint"])
+        self.assertEqual(choose.call_args.args[0],
+                         ["Open Mario Balotelli in browser", "Search Wikipedia", "Close"])
+        opened.assert_called_once_with(ARTICLE["url"], True)
+        searched.assert_not_called()
+
+    def test_popup_can_hand_off_to_a_full_wikipedia_search(self):
+        _, _, opened, searched = self.run_dictionary_popup(ARTICLE, 1)
+        searched.assert_called_once_with("word", True, True)
+        opened.assert_not_called()
+
+    def test_popup_close_and_cancel_do_nothing(self):
+        for choice in (2, None):
+            with self.subTest(choice=choice):
+                _, _, opened, searched = self.run_dictionary_popup(ARTICLE, choice)
+                opened.assert_not_called()
+                searched.assert_not_called()
+
+    def test_popup_without_an_article_shows_no_action_menu(self):
+        pager, choose, opened, _ = self.run_dictionary_popup(None, 0)
+        self.assertEqual(pager.call_args.kwargs["hint"], "")
+        choose.assert_not_called()
+        opened.assert_not_called()
 
     def test_literal_wiki_flag_is_not_an_online_opt_in(self):
         with (

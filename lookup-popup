@@ -34,10 +34,8 @@ if $show; then
   fi
   [[ -z "$word" ]] && exit 0
 
-  "${lookup[@]}" --color -- "$word" |
-    gum pager --soft-wrap --show-line-numbers=false \
-      --border-foreground="${BORDER_FOREGROUND:-240}"
-  exit 0
+  # --popup: the pager and the Wikipedia actions are driven from Python.
+  exec "${lookup[@]}" --popup --color -- "$word"
 fi
 
 if ! command -v omarchy-launch-tui >/dev/null; then

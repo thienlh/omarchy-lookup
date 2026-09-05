@@ -56,6 +56,12 @@ but the Wikipedia section answers it. The offline dictionaries always come first
 slow or missing network never blocks or breaks a lookup — the section is simply left
 out. Pass `--no-wiki` to stay entirely offline.
 
+When a lookup includes a Wikipedia section, leaving the pager opens an action menu:
+**Open &lt;article&gt; in browser**, **Search Wikipedia** for other articles, or **Close**.
+That is how you reach the article — foot has no click-to-open for URLs, and its URL mode
+(<kbd>ctrl</kbd>+<kbd>shift</kbd>+<kbd>o</kbd>) is the only keyboard alternative. The URL
+is also emitted as an OSC 8 hyperlink for terminals that do support activating them.
+
 ### Wikipedia search (online)
 
 For browsing several candidate articles rather than the top one:

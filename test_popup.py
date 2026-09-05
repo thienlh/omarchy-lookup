@@ -87,11 +87,10 @@ elif name in ('lookup', 'lookup.py'):
         calls = self.run_popup("--wiki", "--show", "--", "Mario Balotelli")
         self.assertEqual(calls, [["lookup", ["--wiki", "--popup", "--color", "--", "Mario Balotelli"]]])
 
-    def test_dictionary_show_passes_query_literally_and_keeps_pager(self):
+    def test_dictionary_show_passes_query_literally_and_delegates_the_pager(self):
+        # Python drives the pager and the Wikipedia actions, so bash runs no gum pager.
         calls = self.run_popup("--show", "--", "--wiki")
-        self.assertIn(["lookup.py", ["--color", "--", "--wiki"]], calls)
-        self.assertEqual(len(calls), 2)
-        self.assertTrue(any(name == "gum" and args[0] == "pager" for name, args in calls))
+        self.assertEqual(calls, [["lookup.py", ["--popup", "--color", "--", "--wiki"]]])
 
 
 if __name__ == "__main__":
