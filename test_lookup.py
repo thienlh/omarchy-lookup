@@ -323,6 +323,37 @@ class TestRender(unittest.TestCase):
         out = app.render([], [], "asdfqwer", "asdfqwer", False, None)
         self.assertIn("not found", out)
 
+    def test_wikipedia_url_is_an_osc8_hyperlink_in_color_mode(self):
+        article = {"title": "Google", "extract": "A company.",
+                   "url": "https://en.wikipedia.org/wiki/Google"}
+        out = app.render([], [], "Google", "Google", True, article)
+        self.assertIn("\033]8;;https://en.wikipedia.org/wiki/Google\033\\", out)
+        self.assertIn("\033]8;;\033\\", out)  # closed, so the link cannot bleed into later text
+
+    def test_plain_output_keeps_the_url_bare(self):
+        article = {"title": "Google", "extract": "A company.",
+                   "url": "https://en.wikipedia.org/wiki/Google"}
+        out = app.render([], [], "Google", "Google", False, article)
+        self.assertIn("https://en.wikipedia.org/wiki/Google", out)
+        self.assertNotIn("\033", out)
+
+
+class TestHyperlink(unittest.TestCase):
+    def test_wraps_the_label(self):
+        self.assertEqual(
+            app.hyperlink("https://example.org/a", "click", True),
+            "\033]8;;https://example.org/a\033\\click\033]8;;\033\\",
+        )
+
+    def test_disabled_returns_the_label_untouched(self):
+        self.assertEqual(app.hyperlink("https://example.org/a", "click", False), "click")
+
+    def test_generated_urls_can_never_carry_an_escape(self):
+        # hyperlink() trusts wiki_url(); this is the invariant that makes it safe.
+        hostile = "Evil\033]8;;http://attacker.example\033\\ Title"
+        self.assertNotIn("\033", app.wiki_url(hostile))
+        self.assertNotIn(";", app.wiki_url(hostile).removeprefix("https://en.wikipedia.org/wiki/"))
+
 
 class TestBuild(unittest.TestCase):
     def test_builds_a_queryable_index_from_the_data_dir(self):

@@ -110,20 +110,24 @@ def build():
     if os.path.exists(tmp):
         os.remove(tmp)
     con = sqlite3.connect(tmp)
-    con.execute("CREATE TABLE entries(dict TEXT, word TEXT, lword TEXT, norm TEXT, body TEXT)")
-    for dictionary in DICTS:
-        base = os.path.join(DATA_DIR, dictionary["base"])
-        if not os.path.exists(base + ".idx"):
-            sys.exit(f"missing dictionary data at {base} — run: {sys.argv[0]} fetch")
-        name = dictionary["name"]
-        rows = ((name, w, w.lower(), normalize(w), b) for w, b in read_stardict(base))
-        con.executemany("INSERT INTO entries VALUES(?,?,?,?,?)", rows)
-        print(f"indexed {name}", file=sys.stderr)
-    con.execute("CREATE INDEX i_lword ON entries(lword)")
-    con.execute("CREATE INDEX i_norm ON entries(norm)")
-    con.commit()
-    con.execute("VACUUM")
-    con.close()
+    try:
+        con.execute("CREATE TABLE entries(dict TEXT, word TEXT, lword TEXT, norm TEXT, body TEXT)")
+        for dictionary in DICTS:
+            base = os.path.join(DATA_DIR, dictionary["base"])
+            if not os.path.exists(base + ".idx"):
+                sys.exit(f"missing dictionary data at {base} — run: {sys.argv[0]} fetch")
+            name = dictionary["name"]
+            rows = ((name, w, w.lower(), normalize(w), b) for w, b in read_stardict(base))
+            con.executemany("INSERT INTO entries VALUES(?,?,?,?,?)", rows)
+            print(f"indexed {name}", file=sys.stderr)
+        con.execute("CREATE INDEX i_lword ON entries(lword)")
+        con.execute("CREATE INDEX i_norm ON entries(norm)")
+        con.commit()
+        con.execute("VACUUM")
+    finally:
+        # Bailing out mid-build must not leave the connection open; the partial
+        # file is discarded by the next run.
+        con.close()
     os.replace(tmp, DB)
     print(f"built {DB}", file=sys.stderr)
 
@@ -200,6 +204,14 @@ def clean_query(text):
 BOLD, DIM, CYAN, YELLOW, RESET = "\033[1m", "\033[2m", "\033[36m", "\033[33m", "\033[0m"
 
 
+def hyperlink(url, label, enabled):
+    """OSC 8 terminal hyperlink. Safe because wiki_url() percent-encodes the
+    whole title, so the URL can never carry an escape of its own."""
+    if not enabled:
+        return label
+    return f"\033]8;;{url}\033\\{label}\033]8;;\033\\"
+
+
 def render(rows, suggestions, query, matched, color, article=None):
     b, d, c, y, r = (BOLD, DIM, CYAN, YELLOW, RESET) if color else ("",) * 5
     out = []
@@ -246,7 +258,8 @@ def render(rows, suggestions, query, matched, color, article=None):
         # Last, so the offline dictionaries always come first.
         out.append(f"{b}{c}{article['title']}{r}  {d}[Wikipedia]{r}")
         out.append(textwrap.fill(article["extract"], width=76, initial_indent="  ", subsequent_indent="  "))
-        out.append(f"  {d}CC BY-SA 4.0 · {article['url']}{r}")
+        link = hyperlink(article["url"], article["url"], bool(color))
+        out.append(f"  {d}CC BY-SA 4.0 · {link}{r}")
     return "\n".join(out).rstrip()
 
 
@@ -365,9 +378,10 @@ def wiki_summary(query):
 
 def render_wikipedia(article, color):
     b, c, r = (BOLD, CYAN, RESET) if color else ("",) * 3
+    link = hyperlink(article["url"], article["url"], bool(color))
     return (
         f"{b}{c}{article['title']}{r}\n\n{article['extract']}\n\n"
-        f"Source: English Wikipedia · CC BY-SA 4.0\n{article['url']}"
+        f"Source: English Wikipedia · CC BY-SA 4.0\n{link}"
     )
 
 

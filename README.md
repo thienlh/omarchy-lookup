@@ -56,6 +56,10 @@ but the Wikipedia section answers it. The offline dictionaries always come first
 slow or missing network never blocks or breaks a lookup — the section is simply left
 out. Pass `--no-wiki` to stay entirely offline.
 
+The section ends with the article URL, emitted as an OSC 8 hyperlink. foot has no
+click-to-open, so reach it with <kbd>ctrl</kbd>+<kbd>shift</kbd>+<kbd>o</kbd> — foot's
+URL mode labels every visible link and opens the one you pick.
+
 ### Wikipedia search (online)
 
 For browsing several candidate articles rather than the top one:
