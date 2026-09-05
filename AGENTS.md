@@ -1,0 +1,130 @@
+# Working on omarchy-lookup
+
+A dictionary popup for [Omarchy](https://omarchy.org): select a word anywhere, press a
+key, read it in three offline dictionaries plus a Wikipedia summary. Read `README.md`
+first for what it does; this file is about how to change it without breaking things.
+
+## Layout
+
+| File | Role |
+| --- | --- |
+| `lookup.py` | Everything: StarDict parsing, the SQLite index, search, rendering, Wikipedia, CLI |
+| `lookup-popup` | Bash. Grabs the selection, hands off to `omarchy-launch-tui`, pipes into `gum pager` |
+| `install.sh` | Installs both into `~/.local/bin`, writes the `.desktop` entry, runs `lookup setup` |
+| `packaging/` | PKGBUILD, `.SRCINFO`, post-install message for the AUR |
+| `test_*.py` | stdlib `unittest`, no third-party runner |
+
+Data and index live in `~/.local/share/omarchy-lookup/` (`data/`, `index.db`), never in
+the repo or the package.
+
+## Rules
+
+- **Python stdlib only.** No third-party imports in `lookup.py` or the tests. The whole
+  point is that `install.sh` works with nothing but `python3`.
+- **Never vendor dictionary data.** `lookup fetch` downloads it. It is large and neither
+  upstream states redistribution terms.
+- **User-facing strings are bilingual** (Vietnamese / English), e.g.
+  `không tìm thấy / not found`.
+- **Commit messages explain why, and carry no AI attribution trailers** — no
+  `Co-Authored-By`, no "generated with" footer.
+
+## Tests
+
+```bash
+python3 -m unittest discover                      # all of it
+python3 -W error::ResourceWarning -m unittest discover   # use this: it has caught real leaks
+```
+
+They are hermetic and must stay that way: synthesised StarDict files in temp dirs,
+in-memory SQLite, and `urlopen` mocked. Nothing touches the network or the user's real
+index — `makepkg` runs the suite in `check()`, offline.
+
+Two real bugs came from `-W error::ResourceWarning`: unclosed files in `read_stardict`,
+and `build()` leaking its connection when it `sys.exit()`s on missing data. Keep it on.
+
+## Verifying UI changes
+
+**Tests do not prove the popup works.** Every UI bug in this project's history got
+through the suite. Drive the real thing.
+
+There is no `wtype` or `ydotool`, so keystrokes cannot be injected into the window.
+Drive it through a pty instead:
+
+```python
+pid, fd = pty.fork()
+if pid == 0:
+    os.environ["TERM"] = "xterm-256color"
+    os.execv("/bin/bash", ["bash", "lookup-popup", "--show", "--", "Google"])
+fcntl.ioctl(fd, termios.TIOCSWINSZ, struct.pack("HHHH", 32, 96, 0, 0))
+```
+
+That `ioctl` is not optional: `pty.fork()` gives a 0×0 terminal and `gum` panics on it
+(`makeslice: len out of range`), which looks exactly like a bug in your change.
+
+Screenshots:
+
+```bash
+hyprctl clients -j   # find the window by class TUI.float, read "at" and "size"
+grim -g "<x>,<y> <w>x<h>" shot.png
+```
+
+The popup is translucent, so whatever is behind it bleeds through. Capture on an empty
+workspace.
+
+## Environment gotchas
+
+Each of these cost real time. None are guessable.
+
+- **`hyprctl dispatch` takes Lua.** `hyprctl dispatch workspace 4` fails *silently*.
+  Use `hyprctl dispatch 'hl.dsp.focus({ workspace = "4" })'`. `closewindow class:...`
+  no-ops the same way — kill popups by PID from `hyprctl clients -j` instead.
+- **`hyprctl setprop` does not exist** in this Hyprland; it answers `unknown request`.
+- **Do not add window rules for the popup.** The `TUI.float` app-id already gets
+  Omarchy's floating treatment (float, centre, 875×600). A custom rule fights it, and
+  a `size` rule resizes the window out from under the pager mid-paint.
+- **`gum pager` constraints**, all verified by experiment:
+  - ANSI colours and OSC 8 hyperlinks pass through, though it rewrites the OSC
+    terminator `ESC \` to `BEL` — search for either when asserting on output.
+  - `Esc` and `q` both exit **0**; they are indistinguishable. `Tab` is ignored
+    entirely. So "different key does a different thing" is not implementable here.
+  - Its footer (`↓↑ navigate · esc quit · / search`) cannot be changed or added to.
+  - `--border-foreground` works but is absent from `--help`; without
+    `--show-line-numbers=false` it numbers every line.
+- **Never pipe into `less`** in the popup. With stdin from a pipe it paints the entry at
+  the *bottom* of the window; from a real file it is fine. This is why the popup used
+  `less <file>` before moving to `gum`.
+- **Checking for a CJK font: `fc-list :lang=ja` reports 0 even when one is installed**
+  (Source Han does not declare `ja` coverage). Probe a glyph instead:
+  `fc-list ':charset=8f9e'`. Without one, Japanese renders as tofu boxes.
+- **foot has no click-to-open for URLs.** Its URL mode is `ctrl+shift+o`
+  (`ctrl+shift+u` is Unicode input). Do not promise clickable links.
+
+## Dictionary data
+
+Three StarDict dictionaries, listed in `DICTS`. The format is a `.idx` of
+`word\0` + big-endian offset + length, against a gzip `.dict.dz`. Some real `.idx`
+files carry a stray trailing byte, so the reader stops on a short record rather than
+raising — the jmdict conversion crashed the build until it did.
+
+Rebuild after touching the parser or schema: `lookup build` (~5s, ~105 MB index).
+
+## Releasing
+
+The PKGBUILD pins the checksum of GitHub's tag tarball, so a release is:
+
+```bash
+git tag -a vX.Y.Z -m "omarchy-lookup X.Y.Z" && git push origin vX.Y.Z
+gh release create vX.Y.Z --title ... --notes ...
+cd packaging && updpkgsums && makepkg --printsrcinfo > .SRCINFO   # bump pkgver first
+makepkg -f          # builds and runs check(); confirm the package contents
+```
+
+Then commit `packaging/` here and push `PKGBUILD` + `.SRCINFO` to the AUR repo
+(`ssh://aur@aur.archlinux.org/omarchy-lookup.git`), which needs an SSH key registered
+on an AUR account. `updpkgsums` downloads the tarball into `packaging/`; it is
+gitignored, leave it that way.
+
+## Branches
+
+`wikipedia-actions` holds a post-pager action menu (open article / search / close) that
+was cut for being too much machinery. Revive it there rather than rebuilding it.
