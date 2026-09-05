@@ -49,6 +49,36 @@ o.bind("SUPER + ALT + D", "Dictionary", os.getenv("HOME") .. "/.local/bin/lookup
   type a word.
 - **From a terminal:** `lookup serendipity`
 
+### Wikipedia (online, opt-in)
+
+Search English Wikipedia for people, places, and other topics:
+
+```bash
+lookup --wiki "Mario Balloteli"        # numbered choices in your terminal
+lookup-popup --wiki "Mario Balloteli"  # themed floating popup
+lookup-popup --wiki                   # use selection/clipboard, or prompt if empty
+lookup-popup --wiki ""                # always prompt; ignore selection/clipboard
+```
+
+Choose from up to five article titles, then read a short introduction. If Wikipedia
+suggests a spelling correction for a query with no results, Lookup retries once and
+shows the correction above the choices — it does not silently select an article.
+
+In the Wikipedia popup, **Esc** leaves the introduction and opens an action menu:
+**Open full article**, **Search again**, or **Close**. Opening the article uses your
+default browser and closes the popup. Esc in a menu or input prompt cancels.
+The terminal version offers the same actions as numbered choices.
+
+Wikipedia mode requires internet access, but **does not require dictionary setup**.
+Only explicit `--wiki` searches go online; ordinary dictionary lookups never fall
+back to Wikipedia. Queries are sent to English Wikipedia's API. Results are not
+cached. Wikipedia introductions are excerpts, not full articles, and include a
+source link and [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)
+attribution.
+
+You can bind a separate key to `lookup-popup --wiki`, leaving your dictionary binding
+unchanged.
+
 ## What it handles
 
 - **Diacritics are optional** — `nghien cuu` finds *nghiên cứu*, so you can look up
@@ -63,6 +93,7 @@ o.bind("SUPER + ALT + D", "Dictionary", os.getenv("HOME") .. "/.local/bin/lookup
 
 - Omarchy (uses `omarchy-launch-tui`, `gum`, and the `TUI.float` window treatment)
 - `wl-clipboard`, `python3` — no third-party Python packages, stdlib only
+- Optional: `xdg-utils` (`xdg-open`) to open Wikipedia articles in the default browser
 - Japanese needs a CJK font, or it renders as tofu boxes:
 
   ```bash
@@ -80,10 +111,17 @@ mirroring the data.
 ## Development
 
 ```bash
-python3 -m unittest test_lookup   # 47 tests, no network, no fixtures
+python3 -m unittest discover      # dictionary, Wikipedia, and popup tests; no network
 lookup setup                      # fetch + build, the first-run step
 lookup fetch                      # re-download dictionaries only
 lookup build                      # rebuild the index only
+```
+
+To review Wikipedia mode from a clone without installing anything:
+
+```bash
+python3 lookup.py --wiki "Mario Balloteli"
+./lookup-popup --wiki "Mario Balloteli"
 ```
 
 ## Uninstall
@@ -96,4 +134,5 @@ rm -rf ~/.local/share/omarchy-lookup
 
 ## License
 
-MIT for the code in this repository. The dictionary data is not covered — see above.
+MIT for the code in this repository. Dictionary data and Wikipedia content are not
+covered by this license — see above.

@@ -8,19 +8,33 @@ else
   lookup=("$here/lookup") # installed
 fi
 
-if [[ "${1:-}" == "--show" ]]; then
-  shift
+wiki=false
+show=false
+while (($#)); do
+  case "$1" in
+    --wiki) wiki=true; shift ;;
+    --show) show=true; shift ;;
+    --) shift; break ;;
+    *) break ;;
+  esac
+done
+
+if $show; then
   # Picks up the active theme's gum colors, which the login environment misses
   # after a theme switch.
   command -v omarchy-restart-gum >/dev/null && source omarchy-restart-gum
 
-  word="${1:-}"
+  if $wiki; then
+    exec "${lookup[@]}" --wiki --popup --color -- "$@"
+  fi
+
+  word="$*"
   if [[ -z "$word" ]]; then
     word="$(gum input --prompt "Tra từ / look up: " --placeholder "serendipity")" || exit 0
   fi
   [[ -z "$word" ]] && exit 0
 
-  "${lookup[@]}" --color "$word" |
+  "${lookup[@]}" --color -- "$word" |
     gum pager --soft-wrap --show-line-numbers=false \
       --border-foreground="${BORDER_FOREGROUND:-240}"
   exit 0
@@ -31,8 +45,14 @@ if ! command -v omarchy-launch-tui >/dev/null; then
   exit 1
 fi
 
-selection="$(wl-paste --primary --no-newline 2>/dev/null || true)"
-[[ -z "${selection//[[:space:]]/}" ]] && selection="$(wl-paste --no-newline 2>/dev/null || true)"
-word="$(printf '%s' "$selection" | tr '\n\t' '  ' | sed 's/^ *//; s/ *$//')"
+if (($#)); then
+  word="$*"
+else
+  selection="$(wl-paste --primary --no-newline 2>/dev/null || true)"
+  [[ -z "${selection//[[:space:]]/}" ]] && selection="$(wl-paste --no-newline 2>/dev/null || true)"
+  word="$(printf '%s' "$selection" | tr '\n\t' '  ' | sed 's/^ *//; s/ *$//')"
+fi
 
-exec omarchy-launch-tui --app-id=TUI.float "$0" --show "$word"
+mode=()
+$wiki && mode=(--wiki)
+exec omarchy-launch-tui --app-id=TUI.float "$0" "${mode[@]}" --show -- "$word"

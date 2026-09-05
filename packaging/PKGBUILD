@@ -11,6 +11,7 @@ depends=('python' 'gum' 'wl-clipboard')
 optdepends=(
   'omarchy: floating popup window and theme integration'
   'adobe-source-han-sans-jp-fonts: Japanese glyphs for the Anh-Nhật dictionary'
+  'xdg-utils: open Wikipedia articles in the default browser'
 )
 install="$pkgname.install"
 source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
@@ -18,7 +19,7 @@ sha256sums=('34a0c31af7bebd585fc86ab63c212fb49a851d01fdd1025d9d9167f2a84232ee')
 
 check() {
   cd "$pkgname-$pkgver"
-  python3 -m unittest test_lookup
+  python3 -m unittest discover
 }
 
 package() {

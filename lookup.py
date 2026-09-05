@@ -1,13 +1,18 @@
 #!/usr/bin/env python3
+import argparse
 import gzip
+import json
 import os
 import re
 import sqlite3
 import struct
+import subprocess
 import sys
 import tarfile
 import tempfile
 import unicodedata
+import urllib.error
+import urllib.parse
 import urllib.request
 
 APP = "omarchy-lookup"
@@ -234,9 +239,206 @@ def render(rows, suggestions, query, matched, color):
     return "\n".join(out).rstrip()
 
 
+WIKI_API = "https://en.wikipedia.org/w/api.php"
+WIKI_TIMEOUT = 10
+WIKI_USER_AGENT = "omarchy-lookup/0.1.0 (https://github.com/thienlh/omarchy-lookup)"
+
+
+class WikipediaError(Exception):
+    pass
+
+
+def wiki_text(text):
+    # Remote text must not inject terminal control sequences into gum or stdout.
+    return "".join(c for c in text if c in "\n\t" or not unicodedata.category(c).startswith("C"))
+
+
+def wiki_request(**params):
+    params.update(action="query", format="json", formatversion=2, maxlag=5)
+    request = urllib.request.Request(
+        WIKI_API + "?" + urllib.parse.urlencode(params),
+        headers={"User-Agent": WIKI_USER_AGENT},
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=WIKI_TIMEOUT) as response:
+            data = json.load(response)
+    except (urllib.error.URLError, OSError) as exc:
+        if isinstance(exc, urllib.error.HTTPError):
+            exc.close()
+        raise WikipediaError("Could not reach Wikipedia. Check your connection and try again.") from exc
+    except ValueError as exc:
+        raise WikipediaError("Wikipedia returned an unreadable response. Try again later.") from exc
+    if not isinstance(data, dict) or "error" in data:
+        raise WikipediaError("Wikipedia is temporarily unavailable. Try again later.")
+    return data
+
+
+def wiki_search(query):
+    matched = query
+    # Retry once if Wikipedia offers a spelling correction for an empty result.
+    for attempt in range(2):
+        data = wiki_request(
+            list="search", srsearch=matched, srnamespace=0,
+            srlimit=5, srprop="", srinfo="suggestion",
+        )
+        try:
+            result = data["query"]
+            pages = result["search"]
+            if not isinstance(pages, list):
+                raise TypeError
+            matches = []
+            for page in pages[:5]:
+                pageid, title = page["pageid"], page["title"]
+                if not isinstance(pageid, int) or pageid <= 0 or not isinstance(title, str) or not title:
+                    raise ValueError
+                matches.append((pageid, wiki_text(title)))
+            suggestion = result.get("searchinfo", {}).get("suggestion", "")
+            if not isinstance(suggestion, str):
+                raise TypeError
+        except (KeyError, TypeError, ValueError, AttributeError) as exc:
+            raise WikipediaError("Wikipedia returned invalid search results. Try again later.") from exc
+        if matches or not suggestion or attempt:
+            return matches, matched
+        matched = wiki_text(suggestion)
+
+
+def wiki_article(pageid):
+    data = wiki_request(
+        prop="extracts", pageids=pageid, redirects=1,
+        exintro=1, explaintext=1, exchars=1200,
+    )
+    try:
+        page = data["query"]["pages"][0]
+        title, extract = page["title"], page.get("extract", "")
+        if "missing" in page or not isinstance(title, str) or not title or not isinstance(extract, str):
+            raise ValueError
+    except (KeyError, IndexError, TypeError, ValueError, AttributeError) as exc:
+        raise WikipediaError("That Wikipedia article is unavailable. Try another search.") from exc
+    # Construct the link from the resolved title, never an arbitrary server URL.
+    url = "https://en.wikipedia.org/wiki/" + urllib.parse.quote(title.replace(" ", "_"), safe="")
+    return {
+        "title": wiki_text(title),
+        "extract": wiki_text(extract).strip() or "No introduction available. Open the full article to read more.",
+        "url": url,
+    }
+
+
+def render_wikipedia(article, color):
+    b, c, r = (BOLD, CYAN, RESET) if color else ("",) * 3
+    return (
+        f"{b}{c}{article['title']}{r}\n\n{article['extract']}\n\n"
+        f"Source: English Wikipedia · CC BY-SA 4.0\n{article['url']}"
+    )
+
+
+def wiki_choose(options, header, popup):
+    if popup:
+        result = subprocess.run(
+            ["gum", "choose", "--header", header, "--", *options],
+            # gum draws its UI on stderr; only capture the selected value.
+            stdout=subprocess.PIPE, text=True, check=False,
+        )
+        if result.returncode:
+            return None
+        try:
+            return options.index(result.stdout.strip())
+        except ValueError:
+            return None
+    print(f"\n{header}")
+    for i, option in enumerate(options, 1):
+        print(f"  {i}. {option}")
+    while True:
+        choice = input("Choose a number (Enter to cancel): ").strip()
+        if not choice:
+            return None
+        if choice.isascii() and choice.isdigit() and 1 <= int(choice) <= len(options):
+            return int(choice) - 1
+        print(f"Enter a number from 1 to {len(options)}.")
+
+
+def wiki_show(text, popup):
+    if not popup:
+        print(text)
+        return True
+    result = subprocess.run(
+        ["gum", "pager", "--soft-wrap", "--show-line-numbers=false",
+         f"--border-foreground={os.environ.get('BORDER_FOREGROUND', '240')}"],
+        input=text + "\n\nEsc: return to actions", text=True, check=False,
+    )
+    return result.returncode == 0
+
+
+def wikipedia_main(query, color, popup):
+    while True:
+        if not query:
+            if popup:
+                result = subprocess.run(
+                    ["gum", "input", "--prompt", "Wikipedia: ",
+                     "--placeholder", "Mario Balotelli", "--char-limit", "200"],
+                    stdout=subprocess.PIPE, text=True, check=False,
+                )
+                if result.returncode:
+                    return
+                query = result.stdout
+            else:
+                query = input("Wikipedia: ")
+        # Keep meaningful title punctuation, e.g. AC/DC or Mercury (planet).
+        query = " ".join(wiki_text(query).split())[:200]
+        if not query:
+            return
+        try:
+            matches, matched = wiki_search(query)
+            if not matches:
+                raise WikipediaError(f"No Wikipedia articles found for: {query}")
+            header = f"English Wikipedia: {query}"
+            if matched != query:
+                header += f" → {matched}"
+            selected = wiki_choose([title for _, title in matches], header, popup)
+            if selected is None:
+                return
+            article = wiki_article(matches[selected][0])
+        except WikipediaError as exc:
+            if not wiki_show(str(exc), popup):
+                return
+            if wiki_choose(["Search again", "Close"], "Wikipedia", popup) != 0:
+                return
+            query = ""
+            continue
+        if not wiki_show(render_wikipedia(article, color), popup):
+            return
+        action = wiki_choose(
+            ["Open full article", "Search again", "Close"], article["title"], popup,
+        )
+        if action == 0:
+            try:
+                subprocess.run(
+                    ["xdg-open", article["url"]], check=True,
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                )
+            except (OSError, subprocess.CalledProcessError):
+                wiki_show(f"Could not open the default browser. Open this link manually:\n{article['url']}", popup)
+            return
+        if action != 1:
+            return
+        query = ""
+
+
 def main():
-    args = [a for a in sys.argv[1:] if a != "--color"]
-    color = "--color" in sys.argv[1:]
+    parser = argparse.ArgumentParser(description="Offline dictionary lookup, or opt-in English Wikipedia search.")
+    parser.add_argument("--wiki", action="store_true", help="search English Wikipedia (requires internet)")
+    parser.add_argument("--color", action="store_true", help="use ANSI colors")
+    parser.add_argument("--popup", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("query", nargs="*", metavar="WORD", help="word, Wikipedia query, or fetch/build/setup")
+    options = parser.parse_args()
+    if options.popup and not options.wiki:
+        parser.error("--popup requires --wiki")
+    args, color = options.query, options.color
+    if options.wiki:
+        try:
+            wikipedia_main(" ".join(args), color, options.popup)
+        except (EOFError, KeyboardInterrupt):
+            return
+        return
     commands = {"fetch": fetch, "build": build, "setup": setup}
     if args and args[0] in commands:
         commands[args[0]]()
@@ -258,8 +460,11 @@ def main():
     if not query:
         return
     con = sqlite3.connect(f"file:{DB}?mode=ro", uri=True)
-    rows, suggestions, matched = search(con, query)
-    print(render(rows, suggestions, query, matched, color))
+    try:
+        rows, suggestions, matched = search(con, query)
+        print(render(rows, suggestions, query, matched, color))
+    finally:
+        con.close()
 
 
 if __name__ == "__main__":
