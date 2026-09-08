@@ -362,10 +362,16 @@ def wiki_summary(query):
             # One round trip: search and extract in a single request, so the
             # popup is not held up by two.
             generator="search", gsrsearch=query, gsrnamespace=0, gsrlimit=1,
-            prop="extracts", exintro=1, explaintext=1, exchars=WIKI_INLINE_CHARS,
+            prop="extracts|pageprops", ppprop="disambiguation",
+            exintro=1, explaintext=1, exchars=WIKI_INLINE_CHARS,
             redirects=1,
         )
         page = data["query"]["pages"][0]
+        props = page.get("pageprops")
+        if isinstance(props, dict) and "disambiguation" in props:
+            # "Things may refer to:" says nothing, and the runners-up for an
+            # ambiguous word are unrelated: "Stranger Things" for "things".
+            return None
         title, extract = page["title"], page.get("extract", "")
         if "missing" in page or not isinstance(title, str) or not title:
             return None

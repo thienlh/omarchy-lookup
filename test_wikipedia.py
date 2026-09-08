@@ -296,6 +296,52 @@ class TestWikipediaUI(unittest.TestCase):
         self.assertIn("Esc: return to actions", run.call_args.kwargs["input"])
 
 
+def summary_response(title="Google", extract="An American company.", disambiguation=False):
+    page = {"title": title, "extract": extract}
+    if disambiguation:
+        page["pageprops"] = {"disambiguation": ""}
+    return {"query": {"pages": [page]}}
+
+
+class TestWikiSummary(unittest.TestCase):
+    def test_returns_the_top_article(self):
+        with mock.patch.object(app, "wiki_request", return_value=summary_response()):
+            self.assertEqual(app.wiki_summary("Google"), {
+                "title": "Google", "extract": "An American company.",
+                "url": "https://en.wikipedia.org/wiki/Google",
+            })
+
+    def test_skips_disambiguation_pages(self):
+        # "things" resolves to a page whose whole body is "Things may refer to:".
+        with mock.patch.object(app, "wiki_request", return_value=summary_response(
+            "The Things", "Things or The Things may refer to:", disambiguation=True,
+        )):
+            self.assertIsNone(app.wiki_summary("things"))
+
+    def test_asks_for_the_flag_and_uses_the_short_timeout(self):
+        with mock.patch.object(app, "wiki_request", return_value=summary_response()) as request:
+            app.wiki_summary("Google")
+        self.assertEqual(request.call_args.kwargs["ppprop"], "disambiguation")
+        self.assertIn("pageprops", request.call_args.kwargs["prop"])
+        self.assertEqual(request.call_args.kwargs["timeout"], app.WIKI_INLINE_TIMEOUT)
+        self.assertEqual(request.call_args.kwargs["gsrlimit"], 1)
+
+    def test_an_unreachable_or_broken_wikipedia_is_not_an_error(self):
+        for failure in (app.WikipediaError("offline"), KeyError("query"), TypeError):
+            with self.subTest(failure=failure):
+                with mock.patch.object(app, "wiki_request", side_effect=failure):
+                    self.assertIsNone(app.wiki_summary("Google"))
+
+    def test_missing_page_or_empty_extract_is_dropped(self):
+        for data in ({"query": {"pages": [{"missing": True, "title": "Gone"}]}},
+                     summary_response(extract="   "),
+                     summary_response(title=""),
+                     {"query": {"pages": []}}):
+            with self.subTest(data=data):
+                with mock.patch.object(app, "wiki_request", return_value=data):
+                    self.assertIsNone(app.wiki_summary("Google"))
+
+
 class TestWikipediaCLI(unittest.TestCase):
     def test_wikipedia_needs_no_dictionary_index_and_bypasses_setup_commands(self):
         with (

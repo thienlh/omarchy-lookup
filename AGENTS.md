@@ -108,6 +108,26 @@ raising — the jmdict conversion crashed the build until it did.
 
 Rebuild after touching the parser or schema: `lookup build` (~5s, ~105 MB index).
 
+## Wikipedia
+
+`wiki_summary()` is the inline section; `--wiki` is the interactive search. Both go
+through `wiki_request()`. Two API behaviours to know:
+
+- **`query.pages` is not in search-rank order.** With a `generator=search` the results
+  come back in arbitrary order and each page carries an `index` field with its rank.
+  Sort by it if you ever raise `gsrlimit` above 1.
+- **Disambiguation pages must be filtered out**, or a lookup of `things` shows only
+  "Things or The Things may refer to:". They are flagged by `pageprops.disambiguation`,
+  which is why the request asks for `prop=extracts|pageprops&ppprop=disambiguation`.
+  When the top hit is one, the section is dropped entirely rather than falling through
+  to the next result — for ambiguous words the runners-up are unrelated ("Freddie
+  Mercury" for *mercury*, "Run, Rose, Run" for *run*).
+
+Remote text goes through `wiki_text()`, which strips control characters, and article
+URLs are always rebuilt by `wiki_url()` from the resolved title rather than taken from
+the response. Keep both: the URL is embedded in an OSC 8 escape, so a title carrying an
+`ESC` would otherwise be an injection.
+
 ## Releasing
 
 The PKGBUILD pins the checksum of GitHub's tag tarball, so a release is:
