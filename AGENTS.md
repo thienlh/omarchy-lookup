@@ -165,3 +165,19 @@ Two constraints hold that together:
 
 The reported `matched` form — the one rendered as `things → thing` — is whichever form
 the highest-priority dictionary used.
+
+## When Wikipedia is consulted
+
+`wants_wikipedia(rows)` gates the inline section. English Wikipedia is asked only when
+the query resolved in an English-headword dictionary, or in none at all — the second
+case is the point of the feature ("Google" is in no dictionary).
+
+A query that resolved **only** in Việt-Anh is a Vietnamese word, and English Wikipedia
+answers those with whatever article happens to mention them: `lợi ích` returned
+*Colostrum*, `hạnh phúc` returned *Vietnam*, `nghiên cứu` returned *Institute of Hán-Nôm
+Studies*. Its full-text search always returns something, so an empty result cannot be
+relied on to filter this.
+
+Note this uses the dictionary hit rather than a script or diacritic test, which also
+catches Vietnamese typed without diacritics (`nghien cuu`) and leaves diacritic-bearing
+proper nouns like `Đà Nẵng` free to reach Wikipedia.

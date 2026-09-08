@@ -361,6 +361,23 @@ class TestRender(unittest.TestCase):
         self.assertNotIn("\033", out)
 
 
+class TestWantsWikipedia(unittest.TestCase):
+    def test_vietnamese_only_matches_are_not_sent_to_english_wikipedia(self):
+        # "lợi ích" otherwise comes back as Colostrum.
+        self.assertFalse(app.wants_wikipedia([("Việt-Anh", "lợi ích", "- benefit")]))
+
+    def test_english_matches_are(self):
+        self.assertTrue(app.wants_wikipedia([("Anh-Việt", "happy", "- vui")]))
+        self.assertTrue(app.wants_wikipedia([("Anh-Nhật", "happy", "幸福な")]))
+
+    def test_unknown_words_are_the_whole_point(self):
+        self.assertTrue(app.wants_wikipedia([]))
+
+    def test_a_word_in_both_still_asks(self):
+        self.assertTrue(app.wants_wikipedia(
+            [("Anh-Việt", "ta", "- we"), ("Việt-Anh", "ta", "- we")]))
+
+
 class TestHyperlink(unittest.TestCase):
     def test_wraps_the_label(self):
         self.assertEqual(

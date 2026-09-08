@@ -368,6 +368,18 @@ def wiki_article(pageid):
     }
 
 
+def wants_wikipedia(rows):
+    """English Wikipedia is only worth asking about English words.
+
+    A query that resolved only in a Vietnamese-headword dictionary is a Vietnamese
+    word, and English Wikipedia answers those with whatever article happens to
+    mention them: "lợi ích" returns Colostrum, "hạnh phúc" returns Vietnam. A query
+    that matched nothing is still worth asking about — that is the Google case.
+    """
+    names = {row[0] for row in rows}
+    return not names or not names.isdisjoint(ENGLISH_HEADWORDS)
+
+
 def wiki_summary(query):
     """Top article for a query, or None. Never raises: it is an optional extra."""
     try:
@@ -539,7 +551,8 @@ def main():
         rows, suggestions, matched = search(con, query)
     finally:
         con.close()
-    article = None if options.no_wiki else wiki_summary(query)
+    skip_wiki = options.no_wiki or not wants_wikipedia(rows)
+    article = None if skip_wiki else wiki_summary(query)
     print(render(rows, suggestions, query, matched, color, article))
 
 

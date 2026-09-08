@@ -375,7 +375,8 @@ class TestWikipediaCLI(unittest.TestCase):
         db = os.path.join(tmp, "index.db")
         con = sqlite3.connect(db)
         con.execute("CREATE TABLE entries(dict TEXT, word TEXT, lword TEXT, norm TEXT, body TEXT)")
-        con.execute("INSERT INTO entries VALUES('Test', 'word', 'word', 'word', 'Definition')")
+        # An English-headword dictionary: Wikipedia is only consulted for those.
+        con.execute("INSERT INTO entries VALUES('Anh-Việt', 'word', 'word', 'word', 'Definition')")
         con.commit()
         con.close()
         return db
