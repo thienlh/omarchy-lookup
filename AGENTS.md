@@ -148,3 +148,20 @@ gitignored, leave it that way.
 
 `wikipedia-actions` holds a post-pager action menu (open article / search / close) that
 was cut for being too much machinery. Revive it there rather than rebuilding it.
+
+## Search resolution
+
+`search()` resolves each dictionary independently: a word that is a headword in one
+dictionary must not stop the others from trying a base form. `things` gives
+`thing [Anh-Việt]` alongside `things [Anh-Nhật]`.
+
+Two constraints hold that together:
+
+- **`INFLECTIONS` is English morphology, so it is only applied to dictionaries whose
+  headwords are English** (`headwords: "en"` in `DICTS`). Without that guard `bus`
+  matches the Vietnamese `bu`, `gas` matches `ga`, and `this` matches `thi`.
+- **Rows are sorted by `DICT_ORDER`**, not by the order the forms happened to match, so
+  the offline dictionaries always appear in `DICTS` order.
+
+The reported `matched` form — the one rendered as `things → thing` — is whichever form
+the highest-priority dictionary used.

@@ -240,6 +240,29 @@ class TestSearch(unittest.TestCase):
         _, _, matched = app.search(self.con, "  character  ")
         self.assertEqual(matched, "character")
 
+    def test_each_dictionary_resolves_the_word_independently(self):
+        # "things" is a headword in one dictionary; that must not stop the other
+        # from falling back to "thing".
+        con = memory_db([("Anh-Việt", "thing", "- cái"), ("Anh-Nhật", "things", "事態")])
+        self.addCleanup(con.close)
+        rows, _, matched = app.search(con, "things")
+        self.assertEqual([(r[0], r[1]) for r in rows],
+                         [("Anh-Việt", "thing"), ("Anh-Nhật", "things")])
+        self.assertEqual(matched, "thing")
+
+    def test_results_follow_dictionary_priority_not_insertion_order(self):
+        con = memory_db([("Anh-Nhật", "things", "事態"), ("Anh-Việt", "thing", "- cái")])
+        self.addCleanup(con.close)
+        rows, _, _ = app.search(con, "things")
+        self.assertEqual([r[0] for r in rows], ["Anh-Việt", "Anh-Nhật"])
+
+    def test_english_inflections_are_never_applied_to_vietnamese_headwords(self):
+        # Stripping the plural of "bus" would otherwise match the Vietnamese "bu".
+        con = memory_db([("Việt-Anh", "bu", "- mother")])
+        self.addCleanup(con.close)
+        self.assertEqual(app.search(con, "bus")[0], [])
+        self.assertEqual(app.search(con, "bu")[0][0][1], "bu")
+
     def test_misses_return_prefix_suggestions(self):
         rows, suggestions, _ = app.search(self.con, "charac")
         self.assertEqual(rows, [])

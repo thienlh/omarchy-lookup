@@ -30,16 +30,19 @@ DICTS = [
     {
         "name": "Anh-Việt",
         "base": "en-vi/star_anhviet",
+        "headwords": "en",
         "url": "https://raw.githubusercontent.com/dynamotn/stardict-vi/master/en-vi/star_anhviet",
     },
     {
         "name": "Việt-Anh",
         "base": "vi-en/star_vietanh",
+        "headwords": "vi",
         "url": "https://raw.githubusercontent.com/dynamotn/stardict-vi/master/vi-en/star_vietanh",
     },
     {
         "name": "Anh-Nhật",
         "base": "en-ja/ej-gene95",
+        "headwords": "en",
         "tarball": "http://download.huzheng.org/ja/stardict-ej-gene95-2.4.2.tar.bz2",
     },
 ]
@@ -174,15 +177,26 @@ def lookup(con, form):
     return []
 
 
+DICT_ORDER = {dictionary["name"]: i for i, dictionary in enumerate(DICTS)}
+# INFLECTIONS is English morphology. Applied to Vietnamese headwords it matches
+# by accident: "bus" would find "bu", "this" would find "thi".
+ENGLISH_HEADWORDS = {d["name"] for d in DICTS if d.get("headwords") == "en"}
+
+
 def search(con, query):
     q = query.strip()
-    rows = lookup(con, q)
+    rows, form_for = [], {}
+    # Each dictionary resolves the word on its own: "things" being a headword in
+    # one of them must not stop the others from trying "thing".
+    for form in [q, *base_forms(q)]:
+        for row in lookup(con, form):
+            if form != q and row[0] not in ENGLISH_HEADWORDS:
+                continue
+            if form_for.setdefault(row[0], form) == form:
+                rows.append(row)
     if rows:
-        return rows, [], q
-    for form in base_forms(q):
-        rows = lookup(con, form)
-        if rows:
-            return rows, [], form
+        rows.sort(key=lambda row: DICT_ORDER.get(row[0], len(DICT_ORDER)))
+        return rows, [], form_for[rows[0][0]]
     suggestions = [
         r[0]
         for r in con.execute(
