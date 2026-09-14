@@ -249,9 +249,21 @@ def render(rows, suggestions, query, matched, color, article=None):
         for line in body.splitlines():
             s = line.rstrip()
             if s.startswith("@"):
-                m = re.search(r"/([^/]+)/", s)
+                # Compact entries put the whole definition on the headword line:
+                # "@tết âm lịch - Lunar New Year". Dropping the line lost them.
+                head = s[1:]
+                if head.lower().startswith(word.lower()):
+                    head = head[len(word) :]
+                m = re.search(r"/([^/]+)/", head)
                 if m:
                     ipa = m.group(1)
+                    head = head[: m.start()] + head[m.end() :]
+                # Only a definition is rescued. The other trailing text on these
+                # lines is domain labels ("Chuyên ngành kinh tế") on 600k entries,
+                # which belong to a separate decision about grouping senses.
+                extra = head.strip()
+                if extra.startswith("-"):
+                    entry.append(f"  {b}{extra.lstrip('- ')}{r}")
             elif s.startswith("*"):
                 entry.append(f"{y}{s.lstrip('* ')}{r}")
             elif s.startswith("-"):

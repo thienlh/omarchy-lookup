@@ -300,6 +300,21 @@ class TestRender(unittest.TestCase):
         self.assertIn("run  /rʌn/  [Anh-Việt]", out)
         self.assertNotIn("@run", out)
 
+    def test_a_definition_on_the_headword_line_is_not_lost(self):
+        # Compact entries carry the whole definition on the "@" line.
+        out = self.render([("Việt-Anh", "tết âm lịch", "@tết âm lịch - Lunar New Year")])
+        self.assertIn("Lunar New Year", out)
+
+    def test_a_headword_line_carrying_only_pronunciation_adds_nothing(self):
+        out = self.render([("Anh-Việt", "run", "@run /rʌn/\n- chạy")])
+        self.assertEqual([line for line in out.splitlines() if line.strip()],
+                         ["run  /rʌn/  [Anh-Việt]", "  chạy"])
+
+    def test_a_headword_line_repeating_itself_adds_nothing(self):
+        out = self.render([("Việt-Anh", "anh em cọc chèo", "@anh em cọc chèo [anh em cọc chèo]")])
+        self.assertEqual([line for line in out.splitlines() if line.strip()],
+                         ["anh em cọc chèo  [Việt-Anh]"])
+
     def test_examples_are_split_on_the_separator(self):
         out = self.render([("Anh-Việt", "run", "=at a run+đang chạy")])
         self.assertIn("at a run → đang chạy", out)

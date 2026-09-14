@@ -181,3 +181,15 @@ relied on to filter this.
 Note this uses the dictionary hit rather than a script or diacritic test, which also
 catches Vietnamese typed without diacritics (`nghien cuu`) and leaves diacritic-bearing
 proper nouns like `Đà Nẵng` free to reach Wikipedia.
+
+### Compact entries
+
+Most bodies are `@headword /ipa/` followed by `*` part-of-speech, `-` definition and
+`=` example lines. About a thousand put the definition on the headword line instead —
+`@tết âm lịch - Lunar New Year` — so the renderer rescues text after a `-` there.
+
+It deliberately rescues *only* that. The same lines also carry domain labels
+("Chuyên ngành kinh tế") on roughly 600k Anh-Việt entries; surfacing those is a
+separate decision about how senses are grouped, not a bug fix. Around 100 entries are
+genuinely contentless in the source (a bracketed repeat of the headword) and still
+render as a bare header.
