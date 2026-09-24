@@ -35,7 +35,7 @@ MATCHES = [(42, "Mario Balotelli"), (43, "Mario Balotelli (song)")]
 class TestWikipediaRequest(unittest.TestCase):
     def test_encodes_query_and_sends_user_agent_and_timeout(self):
         response = io.BytesIO(json.dumps(search_response()).encode())
-        with mock.patch.object(app.urllib.request, "urlopen", return_value=response) as opening:
+        with mock.patch("urllib.request.urlopen", return_value=response) as opening:
             app.wiki_request(list="search", srsearch="AC/DC & nghiên cứu")
         request = opening.call_args.args[0]
         url = urllib.parse.urlsplit(request.full_url)
@@ -53,14 +53,14 @@ class TestWikipediaRequest(unittest.TestCase):
                       urllib.error.HTTPError(app.WIKI_API, 429, "Too many requests", {}, None)):
             with (
                 self.subTest(error=error),
-                mock.patch.object(app.urllib.request, "urlopen", side_effect=error),
+                mock.patch("urllib.request.urlopen", side_effect=error),
                 self.assertRaisesRegex(app.WikipediaError, "Could not reach Wikipedia"),
             ):
                 app.wiki_request()
 
     def test_invalid_json_is_readable(self):
         with (
-            mock.patch.object(app.urllib.request, "urlopen", return_value=io.BytesIO(b"not JSON")),
+            mock.patch("urllib.request.urlopen", return_value=io.BytesIO(b"not JSON")),
             self.assertRaisesRegex(app.WikipediaError, "unreadable response"),
         ):
             app.wiki_request()
@@ -69,7 +69,7 @@ class TestWikipediaRequest(unittest.TestCase):
         for data in ({"error": {"code": "maxlag"}}, [], None):
             with (
                 self.subTest(data=data),
-                mock.patch.object(app.urllib.request, "urlopen", return_value=io.BytesIO(json.dumps(data).encode())),
+                mock.patch("urllib.request.urlopen", return_value=io.BytesIO(json.dumps(data).encode())),
                 self.assertRaisesRegex(app.WikipediaError, "temporarily unavailable"),
             ):
                 app.wiki_request()
@@ -179,7 +179,7 @@ class TestWikipediaFlow(unittest.TestCase):
         self.article = self.patch("wiki_article", return_value=ARTICLE)
         self.choose = self.patch("wiki_choose", side_effect=[0, 2])
         self.show = self.patch("wiki_show", return_value=True)
-        self.browser = self.enterContext(mock.patch.object(app.subprocess, "run"))
+        self.browser = self.enterContext(mock.patch("subprocess.run"))
 
     def patch(self, name, **kwargs):
         return self.enterContext(mock.patch.object(app, name, **kwargs))
@@ -275,7 +275,7 @@ class TestWikipediaUI(unittest.TestCase):
 
     def test_popup_choice_passes_titles_as_literal_arguments(self):
         result = subprocess.CompletedProcess([], 0, "--header=not-a-flag\n")
-        with mock.patch.object(app.subprocess, "run", return_value=result) as run:
+        with mock.patch("subprocess.run", return_value=result) as run:
             self.assertEqual(app.wiki_choose(["--header=not-a-flag"], "Articles", True), 0)
         self.assertEqual(run.call_args.args[0], ["gum", "choose", "--header", "Articles", "--", "--header=not-a-flag"])
         self.assertEqual(run.call_args.kwargs["stdout"], subprocess.PIPE)
@@ -283,13 +283,13 @@ class TestWikipediaUI(unittest.TestCase):
         self.assertNotIn("capture_output", run.call_args.kwargs)
 
     def test_popup_choice_cancellation(self):
-        with mock.patch.object(app.subprocess, "run", return_value=subprocess.CompletedProcess([], 130, "")):
+        with mock.patch("subprocess.run", return_value=subprocess.CompletedProcess([], 130, "")):
             self.assertIsNone(app.wiki_choose(["Article"], "Articles", True))
 
     def test_popup_pager_includes_action_hint_and_theme(self):
         with (
             mock.patch.dict(os.environ, {"BORDER_FOREGROUND": "#123456"}),
-            mock.patch.object(app.subprocess, "run", return_value=subprocess.CompletedProcess([], 0)) as run,
+            mock.patch("subprocess.run", return_value=subprocess.CompletedProcess([], 0)) as run,
         ):
             self.assertTrue(app.wiki_show("Introduction", True))
         self.assertIn("--border-foreground=#123456", run.call_args.args[0])

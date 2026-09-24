@@ -1,20 +1,17 @@
 #!/usr/bin/env python3
 import argparse
 import gzip
-import json
 import os
 import re
 import sqlite3
 import struct
-import subprocess
 import sys
-import tarfile
 import tempfile
 import textwrap
 import unicodedata
-import urllib.error
-import urllib.parse
-import urllib.request
+
+# urllib.request alone costs ~17ms to import and only the network paths
+# need it; tarfile and subprocess are the same story. They load on use.
 
 APP = "omarchy-lookup"
 DATA_HOME = os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share")
@@ -73,6 +70,8 @@ def read_stardict(base):
 
 
 def fetch():
+    import urllib.request
+
     for dictionary in DICTS:
         target = os.path.join(DATA_DIR, dictionary["base"])
         os.makedirs(os.path.dirname(target), exist_ok=True)
@@ -88,6 +87,9 @@ def fetch():
 
 
 def fetch_tarball(url, target):
+    import tarfile
+    import urllib.request
+
     wanted = {os.path.basename(target) + ext: target + ext for ext in STARDICT_EXTS}
     with tempfile.NamedTemporaryFile(suffix=".tar.bz2") as tmp:
         urllib.request.urlretrieve(url, tmp.name)
@@ -333,11 +335,18 @@ def wiki_text(text):
 
 
 def wiki_url(title):
+    import urllib.parse
+
     # Always built from the resolved title, never from a URL in the response.
     return "https://en.wikipedia.org/wiki/" + urllib.parse.quote(title.replace(" ", "_"), safe="")
 
 
 def wiki_request(timeout=WIKI_TIMEOUT, **params):
+    import json
+    import urllib.error
+    import urllib.parse
+    import urllib.request
+
     params.update(action="query", format="json", formatversion=2, maxlag=5)
     request = urllib.request.Request(
         WIKI_API + "?" + urllib.parse.urlencode(params),
@@ -455,6 +464,8 @@ def render_wikipedia(article, color):
 
 
 def wiki_choose(options, header, popup):
+    import subprocess
+
     if popup:
         result = subprocess.run(
             ["gum", "choose", "--header", header, "--", *options],
@@ -480,6 +491,8 @@ def wiki_choose(options, header, popup):
 
 
 def wiki_show(text, popup):
+    import subprocess
+
     if not popup:
         print(text)
         return True
@@ -492,6 +505,8 @@ def wiki_show(text, popup):
 
 
 def wikipedia_main(query, color, popup):
+    import subprocess
+
     while True:
         if not query:
             if popup:
