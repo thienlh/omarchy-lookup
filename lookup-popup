@@ -30,7 +30,9 @@ if $show; then
 
   word="$*"
   if [[ -z "$word" ]]; then
-    word="$(gum input --prompt "Tra từ / look up: " --placeholder "serendipity")" || exit 0
+    # The placeholder is the previous search, or nothing on a first run.
+    last="$("${lookup[@]}" --last 2>/dev/null || true)"
+    word="$(gum input --prompt "Tra từ / look up: " --placeholder "$last")" || exit 0
   fi
   [[ -z "$word" ]] && exit 0
 

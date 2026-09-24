@@ -21,6 +21,8 @@ DATA_HOME = os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/shar
 APP_DIR = os.path.join(DATA_HOME, APP)
 DATA_DIR = os.path.join(APP_DIR, "data")
 DB = os.path.join(APP_DIR, "index.db")
+HISTORY = os.path.join(APP_DIR, "history")
+HISTORY_LIMIT = 100
 
 STARDICT_EXTS = (".ifo", ".idx", ".dict.dz")
 
@@ -205,6 +207,29 @@ def search(con, query):
         )
     ]
     return [], suggestions, q
+
+
+def read_history():
+    try:
+        with open(HISTORY, encoding="utf-8") as fh:
+            return [line.strip() for line in fh if line.strip()]
+    except OSError:
+        return []
+
+
+def record_history(query):
+    """Append a search, most recent last. Never fatal: this is a convenience."""
+    try:
+        words = [w for w in read_history() if w.lower() != query.lower()]
+        words.append(query)
+        del words[:-HISTORY_LIMIT]
+        os.makedirs(APP_DIR, exist_ok=True)
+        tmp = HISTORY + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as fh:
+            fh.write("\n".join(words) + "\n")
+        os.replace(tmp, HISTORY)
+    except OSError:
+        pass
 
 
 # A selection often drags along quotes or sentence punctuation.
@@ -471,8 +496,7 @@ def wikipedia_main(query, color, popup):
         if not query:
             if popup:
                 result = subprocess.run(
-                    ["gum", "input", "--prompt", "Wikipedia: ",
-                     "--placeholder", "Mario Balotelli", "--char-limit", "200"],
+                    ["gum", "input", "--prompt", "Wikipedia: ", "--placeholder", "", "--char-limit", "200"],
                     stdout=subprocess.PIPE, text=True, check=False,
                 )
                 if result.returncode:
@@ -527,11 +551,17 @@ def main():
     parser.add_argument("--no-wiki", action="store_true", help="skip the Wikipedia section, stay fully offline")
     parser.add_argument("--color", action="store_true", help="use ANSI colors")
     parser.add_argument("--popup", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument("--last", action="store_true", help="print the most recent search and exit")
     parser.add_argument("query", nargs="*", metavar="WORD", help="word, Wikipedia query, or fetch/build/setup")
     options = parser.parse_args()
     if options.popup and not options.wiki:
         parser.error("--popup requires --wiki")
     args, color = options.query, options.color
+    if options.last:
+        words = read_history()
+        if words:
+            print(words[-1])
+        return
     if options.wiki:
         try:
             wikipedia_main(" ".join(args), color, options.popup)
@@ -558,6 +588,7 @@ def main():
             return
     if not query:
         return
+    record_history(query)
     con = sqlite3.connect(f"file:{DB}?mode=ro", uri=True)
     try:
         rows, suggestions, matched = search(con, query)

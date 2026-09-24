@@ -193,3 +193,13 @@ It deliberately rescues *only* that. The same lines also carry domain labels
 separate decision about how senses are grouped, not a bug fix. Around 100 entries are
 genuinely contentless in the source (a bracketed repeat of the headword) and still
 render as a bare header.
+
+## Search history
+
+`~/.local/share/omarchy-lookup/history` holds the last `HISTORY_LIMIT` searches, one per
+line, most recent last. A repeat moves the word to the end rather than duplicating it,
+matched case-insensitively. `record_history()` swallows `OSError`: a read-only home must
+never break a lookup. `lookup --last` prints the most recent, which is how the popup
+fills its prompt placeholder.
+
+Only dictionary lookups are recorded, not `--wiki` searches.

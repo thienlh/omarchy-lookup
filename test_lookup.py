@@ -376,6 +376,64 @@ class TestRender(unittest.TestCase):
         self.assertNotIn("\033", out)
 
 
+class TestHistory(unittest.TestCase):
+    def setUp(self):
+        tmp = self.enterContext(tempfile.TemporaryDirectory())
+        self.enterContext(mock.patch.object(app, "APP_DIR", tmp))
+        self.enterContext(mock.patch.object(app, "HISTORY", os.path.join(tmp, "history")))
+
+    def test_missing_file_reads_as_empty(self):
+        self.assertEqual(app.read_history(), [])
+
+    def test_records_most_recent_last(self):
+        for word in ("happy", "serendipity", "thing"):
+            app.record_history(word)
+        self.assertEqual(app.read_history(), ["happy", "serendipity", "thing"])
+
+    def test_repeating_a_search_moves_it_to_the_end(self):
+        for word in ("happy", "serendipity", "happy"):
+            app.record_history(word)
+        self.assertEqual(app.read_history(), ["serendipity", "happy"])
+
+    def test_repeats_are_matched_regardless_of_case(self):
+        app.record_history("Google")
+        app.record_history("google")
+        self.assertEqual(app.read_history(), ["google"])
+
+    def test_keeps_only_the_most_recent_hundred(self):
+        for i in range(app.HISTORY_LIMIT + 25):
+            app.record_history(f"word{i}")
+        history = app.read_history()
+        self.assertEqual(len(history), app.HISTORY_LIMIT)
+        self.assertEqual(history[-1], f"word{app.HISTORY_LIMIT + 24}")
+        self.assertEqual(history[0], "word25")
+
+    def test_an_unwritable_directory_is_not_fatal(self):
+        with mock.patch.object(app.os, "makedirs", side_effect=OSError("read-only")):
+            app.record_history("happy")  # must not raise
+        self.assertEqual(app.read_history(), [])
+
+    def test_vietnamese_survives_a_round_trip(self):
+        app.record_history("nghiên cứu")
+        self.assertEqual(app.read_history(), ["nghiên cứu"])
+
+    def test_last_flag_prints_the_most_recent_search(self):
+        app.record_history("happy")
+        app.record_history("thing")
+        out = io.StringIO()
+        with mock.patch.object(sys, "argv", ["lookup", "--last"]):
+            with contextlib.redirect_stdout(out):
+                app.main()
+        self.assertEqual(out.getvalue().strip(), "thing")
+
+    def test_last_flag_prints_nothing_without_history(self):
+        out = io.StringIO()
+        with mock.patch.object(sys, "argv", ["lookup", "--last"]):
+            with contextlib.redirect_stdout(out):
+                app.main()
+        self.assertEqual(out.getvalue(), "")
+
+
 class TestWantsWikipedia(unittest.TestCase):
     def test_vietnamese_only_matches_are_not_sent_to_english_wikipedia(self):
         # "lợi ích" otherwise comes back as Colostrum.

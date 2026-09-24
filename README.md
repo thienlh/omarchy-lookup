@@ -49,6 +49,10 @@ o.bind("SUPER + ALT + D", "Dictionary", os.getenv("HOME") .. "/.local/bin/lookup
   type a word.
 - **From a terminal:** `lookup serendipity`
 
+Searches are kept in `~/.local/share/omarchy-lookup/history` — the last 100 words,
+most recent last, one per line. The prompt shows the previous search as its
+placeholder; `lookup --last` prints it. Delete the file to clear it.
+
 Every lookup also consults English Wikipedia and appends the top article **after** the
 offline entries, the way macOS Lookup shows a dictionary and an encyclopedia in one
 panel. That is what makes proper nouns work: `Google` is in no bilingual dictionary,
