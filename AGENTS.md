@@ -244,3 +244,20 @@ Note the set includes Nôm readings, so a few English words ("run", "a", "can") 
 it — 164 of the 4,660 collide with an English headword. Filtering those out was
 tried and rejected: it also removes real readings, "lam" among them. A handful of
 wasted lookups is the better trade, and they are cached after the first.
+
+## Toggle (one popup at a time)
+
+Pressing the key while a lookup is open closes it, like Spotlight. `close_open_popup`
+in `lookup-popup` finds our windows by **exact argv elements** — one equal to this
+script's resolved path, one equal to `--show` — and kills them.
+
+Two things that look simpler and are wrong:
+
+- **Closing every `TUI.float` window.** That app-id is shared with other Omarchy
+  popups (Disk Usage uses it), so they would close too.
+- **`pkill -f 'lookup-popup .*--show'`.** Substring matching hits any process whose
+  command line merely mentions those words — a `grep`, an editor, and in practice
+  the shell that ran the check. Exact elements do not.
+
+Matching the resolved path is also what keeps the test suite from closing a popup
+you have open while running it: the tests' copy of the script lives elsewhere.

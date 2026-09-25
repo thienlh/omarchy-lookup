@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-here="$(dirname "$(readlink -f "$0")")"
+self="$(readlink -f "$0")"
+here="$(dirname "$self")"
 if [[ -f "$here/lookup.py" ]]; then
   lookup=(python3 "$here/lookup.py") # running from a clone
 else
@@ -42,6 +43,31 @@ if $show; then
   exit 0
 fi
 
+# Pressing the key while a lookup is open closes it instead of stacking a
+# second window, the way Spotlight toggles. A popup is recognised by exact
+# argv elements -- this script's own path and "--show" -- not by a substring,
+# so a grep, an editor or a shell merely mentioning those words is never
+# killed, and neither is a copy installed at another path.
+close_open_popup() {
+  local pid arg ours shown closed=1
+  for pid in $(pgrep -U "$(id -u)" -f lookup-popup || true); do
+    [[ -r /proc/$pid/cmdline ]] || continue
+    ours=0 shown=0
+    while IFS= read -r -d '' arg; do
+      [[ $arg == "$self" ]] && ours=1
+      [[ $arg == --show ]] && shown=1
+    done <"/proc/$pid/cmdline"
+    if ((ours && shown)) && kill "$pid" 2>/dev/null; then
+      closed=0
+    fi
+  done
+  return $closed
+}
+
+if close_open_popup; then
+  exit 0
+fi
+
 if ! command -v omarchy-launch-tui >/dev/null; then
   echo "lookup-popup needs Omarchy; use '${lookup[*]} <word>' instead." >&2
   exit 1
@@ -57,4 +83,6 @@ fi
 
 mode=()
 $wiki && mode=(--wiki)
-exec omarchy-launch-tui --app-id=TUI.float "$0" "${mode[@]}" --show -- "$word"
+# The resolved path, so the window's argv carries exactly what close_open_popup
+# compares against.
+exec omarchy-launch-tui --app-id=TUI.float "$self" "${mode[@]}" --show -- "$word"
