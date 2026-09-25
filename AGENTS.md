@@ -203,3 +203,27 @@ never break a lookup. `lookup --last` prints the most recent, which is how the p
 fills its prompt placeholder.
 
 Only dictionary lookups are recorded, not `--wiki` searches.
+
+## hvdic (Hán-Việt, online)
+
+Han text has no offline source here, so `hvdic_entry()` asks
+hvdic.thivien.net. It is gated on `has_han()`, and a Han query skips Wikipedia —
+English Wikipedia has nothing to say about 學.
+
+**`parse_hvdic()` is the only function that knows their HTML.** If the site is
+redesigned, fix that one function, re-capture the `PAGE` fixture in
+`test_hvdic.py`, and bump `HVDIC_PARSER` so cached entries from the old parser
+are discarded. It returns `None` rather than junk when it cannot find a reading
+or a gloss, so a redesign degrades to showing nothing.
+
+Two things about that page are easy to get wrong:
+
+- `class="hvres-source"` marks metadata headings ("Âm đọc khác", "Dị thể",
+  "Từ ghép") as well as dictionaries. Only sections named `Từ điển ...` are
+  glosses.
+- Their `robots.txt` disallows `/api/`. Use the `/whv/` page, never the API.
+
+Results are cached in `hvdic-cache.json`, keyed by query with the parser version
+alongside. A character's reading does not change, so entries never expire; the
+cache is capped at `HVDIC_CACHE_LIMIT` and a miss is cached too, so a word with
+no entry is not refetched. This takes a repeat lookup from ~290ms to ~70ms.

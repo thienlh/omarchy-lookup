@@ -253,22 +253,22 @@ def hyperlink(url, label, enabled):
     return f"\033]8;;{url}\033\\{label}\033]8;;\033\\"
 
 
-def render(rows, suggestions, query, matched, color, article=None):
+def render(rows, suggestions, query, matched, color, article=None, hanviet=None):
     b, d, c, y, r = (BOLD, DIM, CYAN, YELLOW, RESET) if color else ("",) * 5
     out = []
     if rows and matched.lower() != query.lower():
         out.append(f"{d}{query} → {matched}{r}")
         out.append("")
     if not rows:
-        # Wikipedia counts as a hit, so "not found" only when nothing matched at all.
-        if not article:
+        # An online hit counts, so "not found" only when nothing matched at all.
+        if not article and not hanviet:
             out.append(f"{b}{query}{r} — không tìm thấy / not found")
         if suggestions:
             if out:
                 out.append("")
             out.append(f"{d}Có phải bạn tìm / did you mean:{r}")
             out.extend(f"  {c}{s}{r}" for s in suggestions)
-        if not article:
+        if not article and not hanviet:
             return "\n".join(out)
         out.append("")
     for dict_name, word, body in rows:
@@ -306,6 +306,17 @@ def render(rows, suggestions, query, matched, color, article=None):
             head += f"  {d}/{ipa}/{r}"
         out.append(f"{head}  {d}[{dict_name}]{r}")
         out.extend(entry)
+        out.append("")
+    if hanviet:
+        head = f"{b}{c}{query}{r}"
+        if hanviet["reading"]:
+            head += f"  {d}âm: {hanviet['reading']}{r}"
+        out.append(f"{head}  {d}[Hán-Việt]{r}")
+        for source, meaning in hanviet["senses"]:
+            out.append(f"{y}{source}{r}")
+            out.extend(textwrap.fill(line, width=76, initial_indent="  ", subsequent_indent="  ")
+                       for line in meaning.splitlines() if line.strip())
+        out.append(f"  {d}{hyperlink(hanviet['url'], hanviet['url'], bool(color))}{r}")
         out.append("")
     if article:
         # Last, so the offline dictionaries always come first.
@@ -412,6 +423,123 @@ def wiki_article(pageid):
         "extract": wiki_text(extract).strip() or "No introduction available. Open the full article to read more.",
         "url": wiki_url(title),
     }
+
+
+# --- hvdic.thivien.net ------------------------------------------------------
+# The offline dictionaries hold no Han characters, so Chinese text is looked up
+# online. EVERYTHING that knows the shape of that site's HTML lives in
+# parse_hvdic(); if the page changes, that one function is what to fix. Bump
+# HVDIC_PARSER when you do, and every cached entry from the old parser is
+# dropped on the next run.
+HVDIC_URL = "https://hvdic.thivien.net/whv/"
+HVDIC_TIMEOUT = 4
+HVDIC_PARSER = 1
+HVDIC_CACHE = os.path.join(APP_DIR, "hvdic-cache.json")
+HVDIC_CACHE_LIMIT = 500
+HVDIC_MAX_SOURCES = 3
+HVDIC_MAX_CHARS = 600
+
+
+def has_han(text):
+    """True if the text contains a Han character, in any CJK block."""
+    return any(
+        "\u3400" <= c <= "\u9fff" or "\uf900" <= c <= "\ufaff" or "\U00020000" <= c <= "\U0003ffff"
+        for c in text
+    )
+
+
+def parse_hvdic(page):
+    """Pull the reading and glosses out of an hvdic page. Pure, and the only
+    thing here that depends on their markup. Returns None if it cannot find a
+    reading or any gloss, so a redesign degrades to showing nothing."""
+    import html as html_module
+
+    def clean(fragment):
+        fragment = re.sub(r"(?i)<br\s*/?>", "\n", fragment)
+        fragment = re.sub(r"<[^>]+>", "", fragment)
+        return wiki_text(html_module.unescape(fragment)).strip()
+
+    reading = ""
+    found = re.search(r"Âm Hán Việt:\s*(?:<[^>]+>)*([^<]+)", page)
+    if found:
+        reading = clean(found.group(1))
+    senses = []
+    for match in re.finditer(
+        r'class="hvres-source"[^>]*>(.*?)</p>\s*<div[^>]*class="hvres-meaning[^"]*"[^>]*>(.*?)</div>',
+        page, re.S,
+    ):
+        source, meaning = clean(match.group(1)), clean(match.group(2))
+        # The same markup carries metadata headings ("Âm đọc khác", "Dị thể").
+        # The actual dictionaries are the ones named "Từ điển ...".
+        if source.startswith("Từ điển") and meaning:
+            senses.append((source, meaning[:HVDIC_MAX_CHARS]))
+    if not reading and not senses:
+        return None
+    return {"reading": reading, "senses": senses[:HVDIC_MAX_SOURCES]}
+
+
+def hvdic_fetch(query):
+    import urllib.parse
+    import urllib.request
+
+    url = HVDIC_URL + urllib.parse.quote(query)
+    request = urllib.request.Request(url, headers={"User-Agent": WIKI_USER_AGENT})
+    with urllib.request.urlopen(request, timeout=HVDIC_TIMEOUT) as response:
+        return response.read().decode("utf-8", "replace")
+
+
+def hvdic_cache_read():
+    import json
+
+    try:
+        with open(HVDIC_CACHE, encoding="utf-8") as fh:
+            cache = json.load(fh)
+        if isinstance(cache, dict) and cache.get("parser") == HVDIC_PARSER:
+            entries = cache.get("entries")
+            if isinstance(entries, dict):
+                # JSON gives lists back; keep the shape parse_hvdic produces so a
+                # cached entry is indistinguishable from a fresh one.
+                for entry in entries.values():
+                    if entry:
+                        entry["senses"] = [tuple(pair) for pair in entry["senses"]]
+                return entries
+    except (OSError, ValueError):
+        pass
+    return {}
+
+
+def hvdic_cache_write(entries):
+    import json
+
+    try:
+        while len(entries) > HVDIC_CACHE_LIMIT:
+            del entries[next(iter(entries))]
+        os.makedirs(APP_DIR, exist_ok=True)
+        tmp = HVDIC_CACHE + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump({"parser": HVDIC_PARSER, "entries": entries}, fh, ensure_ascii=False)
+        os.replace(tmp, HVDIC_CACHE)
+    except OSError:
+        pass
+
+
+def hvdic_entry(query):
+    """Reading and glosses for Han text, or None. Cached: a character's reading
+    does not change, so the second lookup of a word costs nothing."""
+    import urllib.parse
+
+    entries = hvdic_cache_read()
+    entry = entries.get(query)
+    if entry is None:
+        try:
+            entry = parse_hvdic(hvdic_fetch(query))
+        except (OSError, ValueError):
+            return None
+        entries[query] = entry or {}
+        hvdic_cache_write(entries)
+    if not entry:
+        return None
+    return {**entry, "url": HVDIC_URL + urllib.parse.quote(query)}
 
 
 def wants_wikipedia(rows):
@@ -609,9 +737,11 @@ def main():
         rows, suggestions, matched = search(con, query)
     finally:
         con.close()
-    skip_wiki = options.no_wiki or not wants_wikipedia(rows)
+    # Han text is answered by hvdic; English Wikipedia has nothing useful for it.
+    hanviet = hvdic_entry(query) if has_han(query) else None
+    skip_wiki = options.no_wiki or has_han(query) or not wants_wikipedia(rows)
     article = None if skip_wiki else wiki_summary(query)
-    print(render(rows, suggestions, query, matched, color, article))
+    print(render(rows, suggestions, query, matched, color, article, hanviet))
 
 
 if __name__ == "__main__":
