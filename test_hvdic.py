@@ -93,6 +93,49 @@ class TestParseHvdic(unittest.TestCase):
         self.assertNotIn("\x00", entry["senses"][0][1])
 
 
+SEARCH_PAGE = """
+<a class="hvres-goto-link" data-goto-idx="0">一 nhất</a>
+<a class="hvres-goto-link" data-goto-idx="1">壹 nhất</a>
+<a class="hvres-goto-link" data-goto-idx="2">一 nhất</a>
+<a class="hvres-goto-link">nhất</a>
+<div class="hvres-details">
+  <p class="hvres-source">Âm đọc khác</p><div class="hvres-meaning">yi1</div>
+  <p class="hvres-source">Từ điển phổ thông</p><div class="hvres-meaning">một, 1</div>
+</div>
+"""
+
+
+class TestParseHvdicSearch(unittest.TestCase):
+    def test_lists_the_matching_characters(self):
+        self.assertEqual(app.parse_hvdic_search(SEARCH_PAGE)["chars"], ["一", "壹"])
+
+    def test_keeps_the_dictionary_glosses_and_drops_metadata(self):
+        entry = app.parse_hvdic_search(SEARCH_PAGE)
+        self.assertEqual(entry["senses"], [("Từ điển phổ thông", "một, 1")])
+
+    def test_a_page_with_no_characters_yields_nothing(self):
+        for page in ("", "<html>no results</html>", '<a class="hvres-goto-link">nhất</a>'):
+            self.assertIsNone(app.parse_hvdic_search(page), page)
+
+
+class TestHanVietGate(unittest.TestCase):
+    def setUp(self):
+        self.enterContext(mock.patch.object(app, "_SYLLABLES", {"nhất", "lam", "học", "a"}))
+
+    def test_recognises_a_reading(self):
+        for word in ("nhất", "lam", "Học", "NHẤT"):
+            self.assertTrue(app.is_hanviet_reading(word), word)
+
+    def test_rejects_non_readings_and_phrases(self):
+        for word in ("happy", "serendipity", "lợi ích", "nhất lam", ""):
+            self.assertFalse(app.is_hanviet_reading(word), word)
+
+    def test_a_missing_syllable_file_disables_the_gate(self):
+        with mock.patch.object(app, "_SYLLABLES", None):
+            with mock.patch.object(app, "SYLLABLES", "/nonexistent/syllables"):
+                self.assertFalse(app.is_hanviet_reading("nhất"))
+
+
 class TestHvdicCache(unittest.TestCase):
     def setUp(self):
         tmp = self.enterContext(tempfile.TemporaryDirectory())
@@ -103,7 +146,7 @@ class TestHvdicCache(unittest.TestCase):
         with mock.patch.object(app, "hvdic_fetch", return_value=PAGE) as fetch:
             first = app.hvdic_entry("學")
             second = app.hvdic_entry("學")
-        fetch.assert_called_once_with("學")
+        fetch.assert_called_once_with("學", reading=False)
         self.assertEqual(first, second)
         self.assertEqual(first["reading"], "học")
 
@@ -180,8 +223,30 @@ class TestHvdicInLookup(unittest.TestCase):
         self.assertNotIn("không tìm thấy", text)
 
     def test_non_han_text_never_reaches_hvdic(self):
-        _, hv, _ = self.run_lookup("happy")
+        with mock.patch.object(app, "_SYLLABLES", set()):
+            _, hv, _ = self.run_lookup("happy")
         hv.assert_not_called()
+
+    def test_a_reading_reaches_hvdic_without_any_han_characters(self):
+        with mock.patch.object(app, "_SYLLABLES", {"nhất"}):
+            text, hv, wiki = self.run_lookup("nhất")
+        hv.assert_called_once_with("nhất")
+        wiki.assert_not_called()
+        self.assertIn("[Hán-Việt]", text)
+
+    def test_the_search_url_is_used_for_a_reading(self):
+        seen = {}
+        def fake(query, reading=False):
+            seen["reading"] = reading
+            return SEARCH_PAGE
+        with mock.patch.object(app, "hvdic_fetch", side_effect=fake):
+            with tempfile.TemporaryDirectory() as tmp:
+                with (mock.patch.object(app, "APP_DIR", tmp),
+                      mock.patch.object(app, "HVDIC_CACHE", os.path.join(tmp, "c.json"))):
+                    entry = app.hvdic_entry("nhất")
+        self.assertTrue(seen["reading"])
+        self.assertIn("Value=nh", entry["url"])
+        self.assertEqual(entry["chars"], ["一", "壹"])
 
 
 if __name__ == "__main__":

@@ -13,7 +13,7 @@ Three offline dictionaries, searched together:
 | Anh-Việt | 387,517 | English → Vietnamese |
 | Việt-Anh | 42,252 | Vietnamese → English |
 | Anh-Nhật | 57,369 | English → Japanese |
-| Hán-Việt | online | Chinese characters → Vietnamese (hvdic.thivien.net) |
+| Hán-Việt | online | Chinese characters → Vietnamese, and readings like `nhất` → 一 壹 弌 (hvdic.thivien.net) |
 
 ## Install
 

@@ -108,6 +108,7 @@ def fetch_tarball(url, target):
 
 def setup():
     fetch()
+    fetch_syllables()
     build()
 
 
@@ -312,6 +313,8 @@ def render(rows, suggestions, query, matched, color, article=None, hanviet=None)
         if hanviet["reading"]:
             head += f"  {d}âm: {hanviet['reading']}{r}"
         out.append(f"{head}  {d}[Hán-Việt]{r}")
+        if hanviet.get("chars"):
+            out.append("  " + " ".join(hanviet["chars"]))
         for source, meaning in hanviet["senses"]:
             out.append(f"{y}{source}{r}")
             out.extend(textwrap.fill(line, width=76, initial_indent="  ", subsequent_indent="  ")
@@ -432,8 +435,11 @@ def wiki_article(pageid):
 # HVDIC_PARSER when you do, and every cached entry from the old parser is
 # dropped on the next run.
 HVDIC_URL = "https://hvdic.thivien.net/whv/"
+HVDIC_SEARCH = "https://hvdic.thivien.net/"
+SYLLABLES = os.path.join(APP_DIR, "hanviet-syllables.txt")
+UNIHAN_URL = "https://www.unicode.org/Public/UCD/latest/ucd/Unihan.zip"
 HVDIC_TIMEOUT = 4
-HVDIC_PARSER = 1
+HVDIC_PARSER = 2
 HVDIC_CACHE = os.path.join(APP_DIR, "hvdic-cache.json")
 HVDIC_CACHE_LIMIT = 500
 HVDIC_MAX_SOURCES = 3
@@ -446,6 +452,48 @@ def has_han(text):
         "\u3400" <= c <= "\u9fff" or "\uf900" <= c <= "\ufaff" or "\U00020000" <= c <= "\U0003ffff"
         for c in text
     )
+
+
+def fetch_syllables():
+    """Derive the set of Hán-Việt readings from Unihan, so a lookup only goes
+    online for a word that genuinely has one. Unihan is only needed here, so the
+    archive is discarded once the syllables are out of it."""
+    import io
+    import urllib.request
+    import zipfile
+
+    print("downloading Hán-Việt syllables", file=sys.stderr)
+    with urllib.request.urlopen(UNIHAN_URL, timeout=60) as response:
+        archive = zipfile.ZipFile(io.BytesIO(response.read()))
+    syllables = set()
+    for line in archive.read("Unihan_Readings.txt").decode("utf-8").splitlines():
+        if "\tkVietnamese\t" in line:
+            syllables.update(s.lower() for s in line.split("\t", 2)[2].split() if s)
+    os.makedirs(APP_DIR, exist_ok=True)
+    tmp = SYLLABLES + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as fh:
+        fh.write("\n".join(sorted(syllables)) + "\n")
+    os.replace(tmp, SYLLABLES)
+    print(f"indexed {len(syllables)} Hán-Việt syllables", file=sys.stderr)
+
+
+def load_syllables():
+    global _SYLLABLES
+    if _SYLLABLES is None:
+        try:
+            with open(SYLLABLES, encoding="utf-8") as fh:
+                _SYLLABLES = {line.strip() for line in fh if line.strip()}
+        except OSError:
+            _SYLLABLES = set()
+    return _SYLLABLES
+
+
+_SYLLABLES = None
+
+
+def is_hanviet_reading(query):
+    """A single syllable that some Han character is actually read as."""
+    return " " not in query and query.lower() in load_syllables()
 
 
 def parse_hvdic(page):
@@ -478,11 +526,31 @@ def parse_hvdic(page):
     return {"reading": reading, "senses": senses[:HVDIC_MAX_SOURCES]}
 
 
-def hvdic_fetch(query):
+def parse_hvdic_search(page):
+    """Same contract as parse_hvdic, for a search by reading. The results page
+    lists each matching character in a goto-link ("一 nhất") and then repeats
+    the usual source/meaning blocks for them."""
+    entry = parse_hvdic(page) or {"reading": "", "senses": []}
+    chars = []
+    for match in re.finditer(r'class="hvres-goto-link"[^>]*>([^<]{1,24})</', page):
+        text = wiki_text(match.group(1)).strip()
+        head = text.split()[0] if text else ""
+        if head and has_han(head) and head not in chars:
+            chars.append(head)
+    if not chars:
+        return None
+    return {"reading": "", "chars": chars, "senses": entry["senses"]}
+
+
+def hvdic_fetch(query, reading=False):
     import urllib.parse
     import urllib.request
 
-    url = HVDIC_URL + urllib.parse.quote(query)
+    if reading:
+        url = HVDIC_SEARCH + "?" + urllib.parse.urlencode(
+            {"Value": query, "Mode": "1", "Type": "3"})
+    else:
+        url = HVDIC_URL + urllib.parse.quote(query)
     request = urllib.request.Request(url, headers={"User-Agent": WIKI_USER_AGENT})
     with urllib.request.urlopen(request, timeout=HVDIC_TIMEOUT) as response:
         return response.read().decode("utf-8", "replace")
@@ -528,18 +596,22 @@ def hvdic_entry(query):
     does not change, so the second lookup of a word costs nothing."""
     import urllib.parse
 
+    reading = not has_han(query)
     entries = hvdic_cache_read()
     entry = entries.get(query)
     if entry is None:
         try:
-            entry = parse_hvdic(hvdic_fetch(query))
+            page = hvdic_fetch(query, reading=reading)
+            entry = parse_hvdic_search(page) if reading else parse_hvdic(page)
         except (OSError, ValueError):
             return None
         entries[query] = entry or {}
         hvdic_cache_write(entries)
     if not entry:
         return None
-    return {**entry, "url": HVDIC_URL + urllib.parse.quote(query)}
+    url = (HVDIC_SEARCH + "?" + urllib.parse.urlencode({"Value": query, "Mode": "1", "Type": "3"})
+           if reading else HVDIC_URL + urllib.parse.quote(query))
+    return {"chars": [], **entry, "url": url}
 
 
 def wants_wikipedia(rows):
@@ -738,8 +810,9 @@ def main():
     finally:
         con.close()
     # Han text is answered by hvdic; English Wikipedia has nothing useful for it.
-    hanviet = hvdic_entry(query) if has_han(query) else None
-    skip_wiki = options.no_wiki or has_han(query) or not wants_wikipedia(rows)
+    wants_hanviet = has_han(query) or is_hanviet_reading(query)
+    hanviet = hvdic_entry(query) if wants_hanviet else None
+    skip_wiki = options.no_wiki or wants_hanviet or not wants_wikipedia(rows)
     article = None if skip_wiki else wiki_summary(query)
     print(render(rows, suggestions, query, matched, color, article, hanviet))
 

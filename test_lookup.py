@@ -519,9 +519,11 @@ class TestFirstRun(unittest.TestCase):
     def test_setup_fetches_then_builds(self):
         calls = []
         with mock.patch.object(app, "fetch", lambda: calls.append("fetch")):
-            with mock.patch.object(app, "build", lambda: calls.append("build")):
-                app.setup()
-        self.assertEqual(calls, ["fetch", "build"])
+            with mock.patch.object(app, "fetch_syllables", lambda: calls.append("syllables")):
+                with mock.patch.object(app, "build", lambda: calls.append("build")):
+                    app.setup()
+        # The index must be built last, and nothing here may touch the network.
+        self.assertEqual(calls, ["fetch", "syllables", "build"])
 
 
 if __name__ == "__main__":

@@ -227,3 +227,20 @@ Results are cached in `hvdic-cache.json`, keyed by query with the parser version
 alongside. A character's reading does not change, so entries never expire; the
 cache is capped at `HVDIC_CACHE_LIMIT` and a miss is cached too, so a word with
 no entry is not refetched. This takes a repeat lookup from ~290ms to ~70ms.
+
+### Looking up by reading
+
+A Hán-Việt reading ("nhất", "lam") is a word, not a character, so it goes through
+hvdic's search form — `GET /?Value=..&Mode=1&Type=3` — parsed by
+`parse_hvdic_search()`, the second and last function that knows their HTML. It reads
+the matching characters off the `hvres-goto-link` items and reuses `parse_hvdic()` for
+the glosses.
+
+The gate is `is_hanviet_reading()`: a single token present in `hanviet-syllables.txt`,
+derived at `lookup setup` from Unihan's `kVietnamese` (4,660 syllables, 27 KB). Loading
+it costs ~3ms once per process and the check is free after that.
+
+Note the set includes Nôm readings, so a few English words ("run", "a", "can") are in
+it — 164 of the 4,660 collide with an English headword. Filtering those out was
+tried and rejected: it also removes real readings, "lam" among them. A handful of
+wasted lookups is the better trade, and they are cached after the first.
