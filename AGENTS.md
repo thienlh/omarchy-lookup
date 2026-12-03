@@ -13,6 +13,7 @@ first for what it does; this file is about how to change it without breaking thi
 | `install.sh` | Installs both into `~/.local/bin`, writes the `.desktop` entry, runs `lookup setup` |
 | `packaging/` | PKGBUILD, `.SRCINFO`, post-install message for the AUR |
 | `test_*.py` | stdlib `unittest`, no third-party runner |
+| `macos/` | The native Mac app: Swift package, `Info.plist`, `build.sh`. See *macOS app* below |
 
 Data and index live in `~/.local/share/omarchy-lookup/` (`data/`, `index.db`), never in
 the repo or the package.
@@ -261,3 +262,142 @@ Two things that look simpler and are wrong:
 
 Matching the resolved path is also what keeps the test suite from closing a popup
 you have open while running it: the tests' copy of the script lives elsewhere.
+
+## macOS app
+
+`macos/` is a Swift package with two targets. `LookupCore` ports the engine from
+`lookup.py`: StarDict, the index, `search()`, Wikipedia, hvdic, setup. `Lookup` is
+the AppKit app: a non-activating floating panel, menu bar item, Carbon hotkey,
+Services provider and SwiftUI Settings. The stdlib-only rule is about Python. Here the
+equivalent is system frameworks only (`zlib` and `sqlite3` from the SDK, `tar` and
+`unzip` from `/usr/bin`), with no packages.
+
+```bash
+cd macos
+swift test                 # hermetic like the Python suite: temp dirs, fake Fetcher
+./build.sh                 # universal release build -> build/Lookup.app
+./build.sh --install       # copy to ~/Applications, register Services, launch
+```
+
+**It is a port, so keep the two in step.** A behaviour change to search, rendering
+decisions, the Wikipedia gate or the hvdic parser belongs in both, and its tests in
+both. To check that they still agree, give the Python tool the Mac app's data and diff
+the outputs:
+
+```bash
+T=$(mktemp -d); mkdir -p $T/omarchy-lookup
+cp -R ~/Library/Application\ Support/Lookup/data $T/omarchy-lookup/
+XDG_DATA_HOME=$T python3 lookup.py build
+diff <(XDG_DATA_HOME=$T python3 lookup.py --no-wiki -- things) \
+     <(macos/.build/debug/Lookup --print --no-wiki things)
+```
+
+The two differ in a few deliberate ways. The Mac `--no-wiki` also skips hvdic.
+Suggestions use an index range rather than `LIKE`, so ties between same-length words
+can be ordered differently. The hvdic cache stores an ordered list rather than a dict,
+because JSON objects do not keep order in Swift.
+
+**Separate data directories.** The Mac app uses `~/Library/Application Support/Lookup`
+and builds its own index. `normalize()` is reimplemented, and an index built by one
+normaliser must not be queried by the other. `LOOKUP_HOME=/tmp/x` points the app
+elsewhere, which is how to see the first-run screen without deleting anything:
+`open --env LOOKUP_HOME=$(mktemp -d) macos/build/Lookup.app`.
+
+### Driving it
+
+As with the popup, tests do not prove the UI. On a Mac you can drive the real thing:
+
+- `open lookup:things` shows a lookup. The URL scheme is registered as soon as the
+  bundle has been opened once.
+- `osascript -e 'tell application "System Events" to keystroke "nghien cuu"'` types
+  into the panel, and `key code 53` is Esc. System Events can also click buttons by
+  title (`click button "Tải về / Download" of window 1` of process `Lookup`).
+- `NSPerformService("Look Up in Lookup", pasteboard)` from a small Swift script
+  exercises the Services path, after `/System/Library/CoreServices/pbs -update`.
+- Screenshots: find the window number with `CGWindowListCopyWindowInfo` (owner
+  `Lookup`, layer 3 is the panel, layer 0 is Settings), then `screencapture -o -x -l <id>`.
+
+### Liquid Glass
+
+The panel follows Apple's layering rule: glass is the control layer floating
+above content, never the content itself. HIG Materials: "Don't use Liquid Glass
+in the content layer." So:
+
+- **The entry sits on the plain window background.** No `NSVisualEffectView`, no
+  separator. Do not put the text view in glass, and do not stack glass on glass.
+- **Only the search field is glass:** a regular-style `NSGlassEffectView` capsule.
+  Regular, not clear, because it carries text over text. It is interactive on
+  macOS 27, per the header comment on `effectIsInteractive`.
+- **It is a titlebar accessory on purpose.** That is AppKit's way of giving a custom
+  bar the system scroll edge effect (`preferredScrollEdgeEffectStyle`, 26.1). The
+  scroll view runs the full height of the window, so the entry scrolls under the
+  capsule.
+- **The only tinted control is the one primary action:** Download, a `.glass`
+  bezel with `tintProminence = .primary`. Settings uses a stock SwiftUI `Form`,
+  which adopts the design by itself. Leave it stock.
+
+The minimum is macOS 26 because these APIs start there, and building needs
+Xcode 26.1 or later (`preferredScrollEdgeEffectStyle` is 26.1 SDK). Newer API is
+set by name: `effectIsInteractive` is macOS 27, and a direct reference fails to
+compile against the 26 SDK even inside `#available`. Keep doing that for
+anything newer than the minimum SDK. Two traps:
+
+- **`titlebarAppearsTransparent = true` breaks the edge effect.** Content gets cut
+  off at a hard line under the bar. Leave the titlebar standard.
+- **`automaticallyAdjustsSize` clamps a bottom accessory to 36pt** and its container
+  clips, slicing the bottom off the capsule. It is turned off, and the bar's frame
+  sets the height.
+
+### Rules the review settled
+
+- **Online sources go through `Engine.plan`**, shared by the panel and `--print`.
+  It decides whether a query *is* Hán-Việt before applying the switches. Turning
+  hvdic off must not send 學 to English Wikipedia instead.
+- **Online sections are re-filtered on every lookup**, not only when the word
+  changes. A source switched off must not keep showing its earlier answer.
+- **The EJ-GENE95 tarball is pinned by SHA-256** in `DictionarySpec`, because it
+  only comes over plain HTTP. If upstream ever republishes it, verify the new
+  file before updating the digest.
+- **Index builds each write their own temporary file**, so the first-run panel,
+  Settings and the CLI can overlap without destroying each other's index.
+- **`WordLink` percent-encodes the whole word** into an opaque URL. Path-style
+  URLs return nil for input like `//example.com`, which was a crash.
+- **The shortcut recorder requires ⌃ or ⌥.** Bare ⌘ or ⌘⇧ combinations are app
+  commands; a global ⌘W would hijack Close Window everywhere. A shortcut is saved
+  only after Carbon accepts it.
+- **The ⌘C fallback refuses anything it cannot attribute** to the frontmost app:
+  more than one pasteboard change, `org.nspasteboard.ConcealedType`, or an
+  `org.nspasteboard.source` naming another app. It restores the clipboard only if
+  nobody wrote after it. Every app measured (TextEdit, Chrome, `pbcopy`) bumps the
+  change count by exactly one per copy.
+
+### Gotchas
+
+- **`pkill -x Lookup` also kills the installed copy.** Relaunch it when you're done.
+- **An exclusive hotkey never reaches the recorder.** Carbon delivers it to its
+  owner first, so a conflict cannot be reproduced by typing into Settings.
+- **SwiftUI's Settings controls are not visible to System Events** here. To drive
+  them, click by position, using the window bounds from `CGWindowListCopyWindowInfo`.
+- **An installed copy steals the URL scheme.** With `~/Applications/Lookup.app`
+  present, `open lookup:x` goes to it, not to your build. Use
+  `open -a macos/build/Lookup.app lookup:x`, and quit the installed copy so only one
+  instance registers the hotkey. To print debug output, run the binary inside the
+  bundle directly. `print` is buffered when redirected, so write to stderr.
+
+- **The panel is non-activating**, so it can take keys without pulling focus away
+  from the app whose selection you looked up. The catch is that the main menu does not
+  see key equivalents while another app is active. `LookupPanel.performKeyEquivalent`
+  routes ⌘C/⌘A/⌘F/⌘W/⌘, by hand. Remove that and copying from the panel silently stops.
+- **`Esc` must be caught in the field delegate.** An `NSTextField` editor swallows
+  `cancelOperation:` before the panel sees it.
+- **The status item is not exposed as `menu bar 2`** to System Events on this macOS,
+  and on a crowded, auto-hidden menu bar it is easy to miss. It is there. To check,
+  reveal the bar with a synthetic mouse move to y=0 and capture that strip.
+- **ATS:** EJ-GENE95 is only served over plain HTTP, hence the `download.huzheng.org`
+  exception in `Info.plist`. A bare CLI binary is not subject to ATS, so `--setup`
+  working from `.build/` does not prove the app's download works.
+- **Accessibility permission is tied to the code signature.** `build.sh` signs ad hoc,
+  so every rebuild looks like a new app to TCC and has to be allowed again. Services
+  and the URL scheme need no permission.
+- **The default shortcut is ⌃⌥⌘D.** ⌃⌘D is the system's own Look Up, ⌥⌘D toggles the
+  Dock, and ⌃⌥D is a common window-manager binding.

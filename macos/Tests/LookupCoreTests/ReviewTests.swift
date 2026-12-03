@@ -1,0 +1,89 @@
+import XCTest
+@testable import LookupCore
+
+/// Regressions from the review of the Mac app.
+final class ReviewTests: XCTestCase {
+    func testSuggestionsRankTheWholePrefixRange() throws {
+        // Over 2,000 longer headwords sort before "try" in index order; the
+        // old inner LIMIT dropped it before ranking by length.
+        var rows = (0..<2100).map { ("Anh-Việt", "trad\(String(format: "%04d", $0))", "- x") }
+        rows.append(("Anh-Việt", "try", "- thử"))
+        let db = try memoryIndex(rows)
+        XCTAssertEqual(try search(db, "tr").suggestions.first, "try")
+    }
+
+    func testConcurrentBuildsDoNotDestroyEachOther() throws {
+        let paths = try temporaryPaths(self)
+        for dictionary in DictionarySpec.all {
+            try writeStarDict(paths.base(of: dictionary), (0..<3000).map { ("w\($0)", "- \(dictionary.name)") })
+        }
+        let errors = NSMutableArray()
+        DispatchQueue.concurrentPerform(iterations: 3) { _ in
+            do { try Index.build(paths: paths) } catch { errors.add(error) }
+        }
+        XCTAssertEqual(errors.count, 0, "\(errors)")
+        XCTAssertEqual(Engine(paths: paths).entryCount(), 9000)
+        let leftovers = try FileManager.default.contentsOfDirectory(atPath: paths.appDir.path).filter { $0.hasSuffix(".tmp") }
+        XCTAssertEqual(leftovers, [])
+    }
+
+    func testTheReadingGateRecoversWhenTheSyllableFileAppears() async throws {
+        let paths = try temporaryPaths(self)
+        let client = HanVietClient(paths: paths, fetch: FakeNetwork().fetcher)
+        let before = await client.isReading("nhất")
+        XCTAssertFalse(before)
+        try "nhất\n".write(to: paths.syllables, atomically: true, encoding: .utf8)
+        let after = await client.isReading("nhất")
+        XCTAssertTrue(after)
+    }
+
+    func testHanTextIsNeverSentToWikipediaEvenWithHvdicOff() async throws {
+        let paths = try temporaryPaths(self)
+        try "nhất\n".write(to: paths.syllables, atomically: true, encoding: .utf8)
+        let engine = Engine(paths: paths, fetch: FakeNetwork().fetcher)
+        let han = SearchResult(query: "學", hits: [], suggestions: [], matched: "學")
+        let reading = SearchResult(query: "nhất", hits: [], suggestions: [], matched: "nhất")
+        let english = SearchResult(query: "run", hits: [Hit(dictionary: "Anh-Việt", word: "run", body: "")],
+                                   suggestions: [], matched: "run")
+        let vietnamese = SearchResult(query: "lợi ích", hits: [Hit(dictionary: "Việt-Anh", word: "lợi ích", body: "")],
+                                      suggestions: [], matched: "lợi ích")
+        let wikiOnly = OnlineSources(wikipedia: true, hanViet: false)
+        let both = OnlineSources(wikipedia: true, hanViet: true)
+
+        let p1 = await engine.plan(han, sources: wikiOnly)
+        XCTAssertEqual(p1, OnlinePlan(hanViet: false, wikipedia: false))
+        let p2 = await engine.plan(reading, sources: wikiOnly)
+        XCTAssertEqual(p2, OnlinePlan(hanViet: false, wikipedia: false))
+        let p3 = await engine.plan(han, sources: both)
+        XCTAssertEqual(p3, OnlinePlan(hanViet: true, wikipedia: false))
+        let p4 = await engine.plan(english, sources: both)
+        XCTAssertEqual(p4, OnlinePlan(hanViet: false, wikipedia: true))
+        let p5 = await engine.plan(vietnamese, sources: both)
+        XCTAssertEqual(p5, OnlinePlan(hanViet: false, wikipedia: false))
+        let p6 = await engine.plan(english, sources: .none)
+        XCTAssertFalse(p6.any)
+    }
+
+    func testSavedSourcesDefaultToOnAndFollowSettings() throws {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "lookup-tests-\(UUID().uuidString)"))
+        XCTAssertEqual(OnlineSources.saved(defaults), OnlineSources(wikipedia: true, hanViet: true))
+        defaults.set(false, forKey: "wikipedia")
+        XCTAssertEqual(OnlineSources.saved(defaults), OnlineSources(wikipedia: false, hanViet: true))
+    }
+
+    func testWordLinksCarryAnyTextAndRoundTrip() throws {
+        for word in ["//example.com", "nghiên cứu", "AC/DC", "學", "a?b#c", "100%", "C++", ":x"] {
+            let url = try XCTUnwrap(WordLink.url(word), word)
+            XCTAssertEqual(WordLink.word(url), word)
+        }
+        XCTAssertNil(WordLink.word(URL(string: "https://example.com")!))
+    }
+
+    func testTheArchiveIsCheckedBeforeItIsUnpacked() throws {
+        let paths = try temporaryPaths(self)
+        let file = paths.appDir.appendingPathComponent("a.tar.bz2")
+        try Data("abc".utf8).write(to: file)
+        XCTAssertNoThrow(try Setup.verify(file, sha256: "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"))
+        XCTAssertThrowsError(try Setup.verify(file, sha256: String(repeating: "0", count: 64)))
+    }
+}
