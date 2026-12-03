@@ -292,6 +292,11 @@ public struct OnlinePlan: Equatable, Sendable {
     public let hanViet: Bool
     public let wikipedia: Bool
 
+    public init(hanViet: Bool, wikipedia: Bool) {
+        self.hanViet = hanViet
+        self.wikipedia = wikipedia
+    }
+
     public var any: Bool { hanViet || wikipedia }
 }
 

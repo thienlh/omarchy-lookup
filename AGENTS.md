@@ -317,36 +317,60 @@ As with the popup, tests do not prove the UI. On a Mac you can drive the real th
 - Screenshots: find the window number with `CGWindowListCopyWindowInfo` (owner
   `Lookup`, layer 3 is the panel, layer 0 is Settings), then `screencapture -o -x -l <id>`.
 
-### Liquid Glass
+### Liquid Glass and layout
 
 The panel follows Apple's layering rule: glass is the control layer floating
 above content, never the content itself. HIG Materials: "Don't use Liquid Glass
-in the content layer." So:
+in the content layer." Its proportions follow Rex's command palette and
+Spotlight. So:
 
-- **The entry sits on the plain window background.** No `NSVisualEffectView`, no
-  separator. Do not put the text view in glass, and do not stack glass on glass.
-- **Only the search field is glass:** a regular-style `NSGlassEffectView` capsule.
-  Regular, not clear, because it carries text over text. It is interactive on
-  macOS 27, per the header comment on `effectIsInteractive`.
-- **It is a titlebar accessory on purpose.** That is AppKit's way of giving a custom
-  bar the system scroll edge effect (`preferredScrollEdgeEffectStyle`, 26.1). The
-  scroll view runs the full height of the window, so the entry scrolls under the
-  capsule.
+- **Borderless, drawing its own shape.** `PanelBackground` paints the standard
+  window background with continuous corners (`Metrics.panelRadius`) and a
+  separator-coloured hairline. With no titlebar, the field sits `Metrics.inset`
+  from the top edge. Do not put the text or list in glass, and do not stack glass
+  on glass.
+- **Only the search field is glass:** a regular-style `NSGlassEffectView`, because
+  it carries text over text. It is a rounded rectangle, not a capsule: its radius
+  is `panelRadius - inset`, so it nests inside the panel's corners, and the list
+  highlight uses the same inset and radius. It is interactive on macOS 27, per the
+  header comment on `effectIsInteractive`.
+- **No titlebar means no system scroll edge effect,** so `FadingScrollView` masks
+  content out as it passes under the field. Its layer has flipped geometry: unit
+  y=0 is the top. The other way round silently hides the bottom rows.
+- **The height follows the content, top edge fixed** (`fit()`, max 600pt). The
+  user's dragged position is kept as a top-left point, not as a frame.
 - **The only tinted control is the one primary action:** Download, a `.glass`
   bezel with `tintProminence = .primary`. Settings uses a stock SwiftUI `Form`,
   which adopts the design by itself. Leave it stock.
 
 The minimum is macOS 26 because these APIs start there, and building needs
-Xcode 26.1 or later (`preferredScrollEdgeEffectStyle` is 26.1 SDK). Newer API is
-set by name: `effectIsInteractive` is macOS 27, and a direct reference fails to
-compile against the 26 SDK even inside `#available`. Keep doing that for
-anything newer than the minimum SDK. Two traps:
+Xcode 26. Newer API is set by name: `effectIsInteractive` is macOS 27, and a
+direct reference fails to compile against the 26 SDK even inside `#available`.
+Keep doing that for anything newer than the minimum SDK.
 
-- **`titlebarAppearsTransparent = true` breaks the edge effect.** Content gets cut
-  off at a hard line under the bar. Leave the titlebar standard.
-- **`automaticallyAdjustsSize` clamps a bottom accessory to 36pt** and its container
-  clips, slicing the bottom off the capsule. It is turned off, and the bar's frame
-  sets the height.
+### List, entry, footer
+
+The panel shows one of three things (`LookupController.Mode`):
+
+- **An entry** whenever there is something to read: a dictionary hit, or an
+  online section that has arrived.
+- **A list** when there is a choice instead. With an empty field it shows Recent.
+  When nothing matches, it shows "search online" (while a source is pending) and
+  the headwords the query is a prefix of. The typed prefix is highlighted with
+  `matchedPrefixLength`, which ignores diacritics. The right-hand column comes from
+  `Engine.dictionaries(for:)`.
+- **Setup** until the index exists.
+
+Typing focus never leaves the field. ↑↓ drive the list (or scroll an entry), ↩
+opens the selected row, ⌘↩ opens the online section's page. The list highlight
+is a muted accent with normal text colour. It deliberately avoids the emphasized
+row style: that turns text white, which is unreadable on the pale tint in light
+mode. Cells are told directly when they are highlighted, so the matched letters
+drop their tint there.
+
+The footer shows what the keys do right now. An action that doesn't apply is
+dimmed and announced to VoiceOver as unavailable, not hidden, so the layout
+doesn't jump.
 
 ### Rules the review settled
 
@@ -373,6 +397,11 @@ anything newer than the minimum SDK. Two traps:
 
 ### Gotchas
 
+- **A borderless panel has no close button,** so `performClose:` only beeps; ⌘W
+  calls `close()` directly.
+- **Force light mode for screenshots** with
+  `Lookup -NSRequiresAquaSystemAppearance YES` instead of changing the system
+  setting.
 - **`pkill -x Lookup` also kills the installed copy.** Relaunch it when you're done.
 - **An exclusive hotkey never reaches the recorder.** Carbon delivers it to its
   owner first, so a conflict cannot be reproduced by typing into Settings.

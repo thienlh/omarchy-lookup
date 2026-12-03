@@ -4,29 +4,30 @@ import LookupCore
 /// A Spotlight-style floating panel. Non-activating, so summoning it over
 /// another app leaves that app frontmost: the selection you looked up stays
 /// selected, and closing the panel puts you straight back.
+///
+/// Borderless, so the search field can sit right at the top edge with no
+/// titlebar strip above it. The panel draws its own rounded shape; see
+/// `PanelBackground`.
 final class LookupPanel: NSPanel {
     init() {
         super.init(
-            contentRect: NSRect(x: 0, y: 0, width: 620, height: 560),
-            styleMask: [.titled, .closable, .resizable, .fullSizeContentView, .nonactivatingPanel],
+            contentRect: NSRect(x: 0, y: 0, width: Self.width, height: 400),
+            styleMask: [.borderless, .nonactivatingPanel, .fullSizeContentView],
             backing: .buffered, defer: false)
         isFloatingPanel = true
         level = .floating
-        titleVisibility = .hidden
-        // Not transparent: on macOS 26 a standard titlebar is what draws the
-        // scroll edge effect; the old transparent-titlebar path cuts content
-        // off with a hard line instead.
-        for button in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] {
-            standardWindowButton(button)?.isHidden = true
-        }
+        isOpaque = false
+        backgroundColor = .clear
+        hasShadow = true
         isMovableByWindowBackground = true
         hidesOnDeactivate = false
         becomesKeyOnlyIfNeeded = false
         isReleasedWhenClosed = false
         collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
-        minSize = NSSize(width: 420, height: 260)
         animationBehavior = .utilityWindow
     }
+
+    static let width: CGFloat = 600
 
     override var canBecomeKey: Bool { true }
 
@@ -48,11 +49,16 @@ final class LookupPanel: NSPanel {
         case "v": #selector(NSText.paste(_:))
         case "a": #selector(NSText.selectAll(_:))
         case "z": shift ? Selector(("redo:")) : Selector(("undo:"))
-        case "w": #selector(NSWindow.performClose(_:))
         case "f", "g": #selector(NSResponder.performTextFinderAction(_:))
+        case "\r": #selector(LookupController.openSource(_:))
         case ",": #selector(AppDelegate.showSettings(_:))
         case "q": #selector(NSApplication.terminate(_:))
         default: nil
+        }
+        if key == "w" {
+            // performClose: needs a close button, which a borderless panel lacks.
+            close()
+            return true
         }
         guard let action else { return false }
         if action == #selector(NSResponder.performTextFinderAction(_:)) {
@@ -65,7 +71,36 @@ final class LookupPanel: NSPanel {
     }
 }
 
-/// The large, borderless field at the top of the panel.
+/// The panel's own shape: the standard window background (content is never
+/// glass), rounded with a continuous curve and outlined with the system
+/// separator, the hairline a titled window would draw for itself.
+final class PanelBackground: NSView {
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        wantsLayer = true
+        layer?.cornerRadius = Metrics.panelRadius
+        layer?.cornerCurve = .continuous
+        layer?.masksToBounds = true
+        layer?.borderWidth = 1
+        updateColors()
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        updateColors()
+    }
+
+    private func updateColors() {
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            layer?.backgroundColor = NSColor.windowBackgroundColor.cgColor
+            layer?.borderColor = NSColor.separatorColor.cgColor
+        }
+    }
+}
+
+/// The search field inside the glass.
 final class QueryField: NSTextField {
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -73,7 +108,7 @@ final class QueryField: NSTextField {
         isBezeled = false
         drawsBackground = false
         focusRingType = .none
-        font = .systemFont(ofSize: 19, weight: .regular)
+        font = .systemFont(ofSize: 17, weight: .regular)
         usesSingleLineMode = true
         lineBreakMode = .byTruncatingTail
         cell?.isScrollable = true
@@ -83,26 +118,75 @@ final class QueryField: NSTextField {
     required init?(coder: NSCoder) { fatalError() }
 }
 
+/// A scroll view whose content fades out as it passes under the glass field.
+/// With no titlebar there is no system scroll edge effect, and Apple's rule is
+/// to keep controls legible over scrolling content; this is that soft edge.
+final class FadingScrollView: NSScrollView {
+    var fadeTop: CGFloat = 0 { didSet { needsLayout = true } }
+    var fadeBottom: CGFloat = 0 { didSet { needsLayout = true } }
+    private let fade = CAGradientLayer()
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        wantsLayer = true
+        fade.colors = [NSColor.clear.cgColor, NSColor.clear.cgColor, NSColor.black.cgColor, NSColor.black.cgColor]
+        layer?.mask = fade
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func layout() {
+        super.layout()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        fade.frame = bounds
+        let height = max(bounds.height, 1)
+        // The scroll view's backing layer has flipped geometry, so unit y=0 is
+        // the top edge (measured: the other way round hid the bottom rows).
+        fade.startPoint = CGPoint(x: 0.5, y: 0)
+        fade.endPoint = CGPoint(x: 0.5, y: 1)
+        fade.locations = [0, NSNumber(value: Double(fadeTop / height)), NSNumber(value: Double(fadeBottom / height)), 1]
+        CATransaction.commit()
+    }
+}
+
 @MainActor
 final class LookupController: NSObject, NSTextFieldDelegate, NSTextViewDelegate, NSWindowDelegate {
+    enum Mode {
+        case setup, list, entry
+    }
+
     let engine: Engine
     let panel = LookupPanel()
     private let renderer = Renderer()
 
     private let field = QueryField()
+    private let clearButton = NSButton()
     private let spinner = NSProgressIndicator()
-    private let scrollView = NSTextView.scrollableTextView()
-    private var textView: NSTextView { scrollView.documentView as! NSTextView }
+    private let entryScroll = FadingScrollView()
+    private let textView = NSTextView()
+    private let list = ResultList()
+    private let listScroll = FadingScrollView()
+    private let footer = Footer()
     private let setupView = SetupView()
 
+    private var mode: Mode = .entry
     /// What is on screen, so an online answer can be merged in when it lands.
     private var result: SearchResult?
     private var hanViet: HanVietEntry?
     private var article: Article?
+    private var plan = OnlinePlan(hanViet: false, wikipedia: false)
     private var onlineTask: Task<Void, Never>?
     private var setupTask: Task<Void, Never>?
     private var recorded: String?
-    private var positioned = false
+    private var topLeft: NSPoint?
+
+    /// Field geometry: inset from the panel edges by the same amount as the
+    /// list rows, with corners that nest inside the panel's.
+    private static let fieldHeight: CGFloat = 44
+    private static let headerHeight = Metrics.inset + fieldHeight + Metrics.inset
+    private static let maxHeight: CGFloat = 600
+    private static let setupHeight: CGFloat = 440
 
     init(engine: Engine) {
         self.engine = engine
@@ -115,83 +199,104 @@ final class LookupController: NSObject, NSTextFieldDelegate, NSTextViewDelegate,
     /// Liquid Glass, as Apple lays it out: glass is the control layer and
     /// floats above the content, never under it. So the entry sits on the
     /// plain window background ("Don't use Liquid Glass in the content
-    /// layer", HIG Materials), and only the search field is glass, a capsule
-    /// that the entry scrolls beneath. It is a titlebar accessory because that
-    /// is how AppKit gives a custom bar the system's scroll edge effect.
+    /// layer", HIG Materials), and only the search field is glass.
     private func build() {
         panel.delegate = self
-        panel.setFrameAutosaveName("LookupPanel")
-        panel.titlebarSeparatorStyle = .none
+        let background = PanelBackground()
+        panel.contentView = background
 
-        let content = NSView()
-        panel.contentView = content
-
-        panel.addTitlebarAccessoryViewController(searchBar())
-
-        scrollView.drawsBackground = false
-        scrollView.hasVerticalScroller = true
-        scrollView.autohidesScrollers = true
-        // Insets itself below the titlebar and the search bar, so the entry
-        // starts clear of the glass but can still scroll up under it.
-        scrollView.automaticallyAdjustsContentInsets = true
         textView.isEditable = false
         textView.isSelectable = true
         textView.drawsBackground = false
-        textView.textContainerInset = NSSize(width: 26, height: 12)
+        textView.textContainerInset = NSSize(width: 22, height: 10)
+        textView.isVerticallyResizable = true
+        textView.autoresizingMask = [.width]
+        textView.textContainer?.widthTracksTextView = true
         textView.usesFindBar = true
         textView.isIncrementalSearchingEnabled = true
         textView.delegate = self
-        textView.linkTextAttributes = [
-            .foregroundColor: NSColor.linkColor,
-            .cursor: NSCursor.pointingHand,
-        ]
+        textView.linkTextAttributes = [.foregroundColor: NSColor.linkColor, .cursor: NSCursor.pointingHand]
+        entryScroll.documentView = textView
 
-        setupView.isHidden = true
+        for scroll in [entryScroll, listScroll] {
+            scroll.drawsBackground = false
+            scroll.hasVerticalScroller = true
+            scroll.autohidesScrollers = true
+            scroll.automaticallyAdjustsContentInsets = false
+            // Content starts below the field but scrolls up beneath it.
+            scroll.contentInsets = NSEdgeInsets(top: Self.headerHeight, left: 0, bottom: 4, right: 0)
+            scroll.scrollerInsets = NSEdgeInsets(top: Self.headerHeight, left: 0, bottom: 0, right: 0)
+            scroll.fadeTop = Metrics.inset + Self.fieldHeight / 2
+            scroll.fadeBottom = Self.headerHeight + 4
+        }
+        listScroll.documentView = list.tableView
+        list.onOpen = { [weak self] in self?.open($0) }
+        list.onSelectionChange = { [weak self] in self?.updateFooter() }
+
         setupView.onStart = { [weak self] in self?.runSetup() }
 
-        for view in [scrollView, setupView] as [NSView] {
+        let glass = searchBar()
+        for view in [entryScroll, listScroll, setupView, footer, glass] as [NSView] {
             view.translatesAutoresizingMaskIntoConstraints = false
-            content.addSubview(view)
+            background.addSubview(view)
         }
         NSLayoutConstraint.activate([
-            // Full height: under the titlebar too, which the window has made
-            // full-size content, so text scrolls beneath the glass.
-            scrollView.topAnchor.constraint(equalTo: content.topAnchor),
-            scrollView.leadingAnchor.constraint(equalTo: content.leadingAnchor),
-            scrollView.trailingAnchor.constraint(equalTo: content.trailingAnchor),
-            scrollView.bottomAnchor.constraint(equalTo: content.bottomAnchor),
-            setupView.topAnchor.constraint(equalTo: content.safeAreaLayoutGuide.topAnchor),
-            setupView.leadingAnchor.constraint(equalTo: content.leadingAnchor),
-            setupView.trailingAnchor.constraint(equalTo: content.trailingAnchor),
-            setupView.bottomAnchor.constraint(equalTo: content.bottomAnchor),
+            glass.topAnchor.constraint(equalTo: background.topAnchor, constant: Metrics.inset),
+            glass.leadingAnchor.constraint(equalTo: background.leadingAnchor, constant: Metrics.inset),
+            glass.trailingAnchor.constraint(equalTo: background.trailingAnchor, constant: -Metrics.inset),
+            glass.heightAnchor.constraint(equalToConstant: Self.fieldHeight),
+            footer.leadingAnchor.constraint(equalTo: background.leadingAnchor),
+            footer.trailingAnchor.constraint(equalTo: background.trailingAnchor),
+            footer.bottomAnchor.constraint(equalTo: background.bottomAnchor),
+            setupView.topAnchor.constraint(equalTo: glass.bottomAnchor),
+            setupView.leadingAnchor.constraint(equalTo: background.leadingAnchor),
+            setupView.trailingAnchor.constraint(equalTo: background.trailingAnchor),
+            setupView.bottomAnchor.constraint(equalTo: footer.topAnchor),
         ])
+        for scroll in [entryScroll, listScroll] {
+            NSLayoutConstraint.activate([
+                scroll.topAnchor.constraint(equalTo: background.topAnchor),
+                scroll.leadingAnchor.constraint(equalTo: background.leadingAnchor),
+                scroll.trailingAnchor.constraint(equalTo: background.trailingAnchor),
+                scroll.bottomAnchor.constraint(equalTo: footer.topAnchor),
+            ])
+        }
+        setMode(.entry)
     }
 
-    private func searchBar() -> NSTitlebarAccessoryViewController {
+    private func searchBar() -> NSView {
         let icon = NSImageView(image: NSImage(systemSymbolName: "magnifyingglass", accessibilityDescription: nil)!)
-        icon.symbolConfiguration = .init(pointSize: 16, weight: .medium)
+        icon.symbolConfiguration = .init(pointSize: 15, weight: .medium)
         icon.contentTintColor = .secondaryLabelColor
 
         field.delegate = self
         field.placeholderString = "Tra từ / Look up"
-        field.setAccessibilityLabel("Look up")
+        field.setAccessibilityLabel("Tra từ / Look up")
+        field.setContentHuggingPriority(.defaultLow, for: .horizontal)
+
+        clearButton.image = NSImage(systemSymbolName: "xmark.circle.fill", accessibilityDescription: "Xoá / Clear")
+        clearButton.symbolConfiguration = .init(pointSize: 14, weight: .regular)
+        clearButton.isBordered = false
+        clearButton.contentTintColor = .tertiaryLabelColor
+        clearButton.target = self
+        clearButton.action = #selector(clear)
+        clearButton.isHidden = true
 
         spinner.style = .spinning
         spinner.controlSize = .small
         spinner.isDisplayedWhenStopped = false
-        spinner.toolTip = "Đang hỏi Wikipedia / Asking online sources…"
+        spinner.toolTip = "Đang hỏi trực tuyến / Asking online sources…"
 
-        let row = NSStackView(views: [icon, field, spinner])
+        let row = NSStackView(views: [icon, field, spinner, clearButton])
         row.orientation = .horizontal
         row.alignment = .centerY
         row.spacing = 10
-        row.edgeInsets = NSEdgeInsets(top: 0, left: 16, bottom: 0, right: 16)
-        field.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        row.edgeInsets = NSEdgeInsets(top: 0, left: 14, bottom: 0, right: 12)
 
         // Regular, not clear: it carries text, and the glass sits over text.
         let glass = NSGlassEffectView()
         glass.style = .regular
-        glass.cornerRadius = Self.barHeight / 2
+        glass.cornerRadius = Metrics.innerRadius
         glass.contentView = row
         // "Should be enabled for glass that is ... the container of
         // interactive controls" (NSGlassEffectView.h). It is macOS 27 API, so
@@ -201,49 +306,28 @@ final class LookupController: NSObject, NSTextFieldDelegate, NSTextViewDelegate,
         if #available(macOS 27.0, *), glass.responds(to: interactive) {
             glass.setValue(true, forKey: "effectIsInteractive")
         }
-
-        let bar = NSView(frame: NSRect(x: 0, y: 0, width: 620, height: Self.barHeight + 14))
-        glass.translatesAutoresizingMaskIntoConstraints = false
-        bar.addSubview(glass)
-        NSLayoutConstraint.activate([
-            glass.leadingAnchor.constraint(equalTo: bar.leadingAnchor, constant: 12),
-            glass.trailingAnchor.constraint(equalTo: bar.trailingAnchor, constant: -12),
-            glass.topAnchor.constraint(equalTo: bar.topAnchor),
-            glass.heightAnchor.constraint(equalToConstant: Self.barHeight),
-        ])
-
-        let accessory = NSTitlebarAccessoryViewController()
-        accessory.layoutAttribute = .bottom
-        // Left on, the accessory clamps itself to 36pt and clips the capsule;
-        // off, it keeps the bar's own frame height.
-        accessory.automaticallyAdjustsSize = false
-        accessory.view = bar
-        if #available(macOS 26.1, *) {
-            accessory.preferredScrollEdgeEffectStyle = .soft
-        }
-        return accessory
+        return glass
     }
 
-    private static let barHeight: CGFloat = 46
+    private func setMode(_ new: Mode) {
+        mode = new
+        setupView.isHidden = new != .setup
+        listScroll.isHidden = new != .list
+        entryScroll.isHidden = new != .entry
+        updateFooter()
+    }
 
     // MARK: - Showing
 
     var isShown: Bool { panel.isVisible }
 
     func show(query: String? = nil) {
-        if !positioned { place() }
         let last = engine.history.read().last
         field.placeholderString = last.map { "Tra từ / Look up — \($0)" } ?? "Tra từ / Look up"
-        panel.makeKeyAndOrderFront(nil)
-        panel.makeFirstResponder(field)
         if !engine.hasIndex {
-            showSetup()
             if let query { field.stringValue = cleanQuery(query) }
-            return
-        }
-        setupView.isHidden = true
-        scrollView.isHidden = false
-        if let query {
+            showSetup()
+        } else if let query {
             field.stringValue = cleanQuery(query)
             lookUp(commit: true)
         } else {
@@ -252,6 +336,10 @@ final class LookupController: NSObject, NSTextFieldDelegate, NSTextViewDelegate,
             field.stringValue = ""
             lookUp(commit: false)
         }
+        clearButton.isHidden = field.stringValue.isEmpty
+        place()
+        panel.makeKeyAndOrderFront(nil)
+        panel.makeFirstResponder(field)
         field.currentEditor()?.selectAll(nil)
     }
 
@@ -259,16 +347,48 @@ final class LookupController: NSObject, NSTextFieldDelegate, NSTextViewDelegate,
         panel.close()
     }
 
-    /// Upper third of the screen the pointer is on, like Spotlight; after the
-    /// first time the user's own placement (autosaved) wins.
+    /// Upper part of the screen the pointer is on, like Spotlight. After the
+    /// user drags it, the top-left corner they chose is kept; the height
+    /// always follows the content, growing downwards.
     private func place() {
-        positioned = true
         let screen = NSScreen.screens.first { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) } ?? NSScreen.main
         guard let area = screen?.visibleFrame else { return }
-        var frame = panel.frame
-        if !panel.setFrameUsingName("LookupPanel") || !area.intersects(panel.frame) {
-            frame.origin = NSPoint(x: area.midX - frame.width / 2, y: area.maxY - area.height * 0.16 - frame.height)
-            panel.setFrame(frame, display: false)
+        if let saved = UserDefaults.standard.string(forKey: "LookupPanelTopLeft").map(NSPointFromString),
+           area.contains(saved)
+        {
+            topLeft = saved
+        } else if topLeft == nil || !area.contains(topLeft!) {
+            topLeft = NSPoint(x: area.midX - LookupPanel.width / 2, y: area.maxY - area.height * 0.16)
+        }
+        fit()
+    }
+
+    /// Size the panel to what it shows, top edge fixed.
+    private func fit() {
+        guard let topLeft else { return }
+        let content: CGFloat
+        switch mode {
+        case .setup:
+            content = Self.setupHeight - Self.headerHeight - Footer.height
+        case .list:
+            content = list.contentHeight + 8
+        case .entry:
+            panel.contentView?.layoutSubtreeIfNeeded()
+            if let layout = textView.layoutManager, let container = textView.textContainer {
+                layout.ensureLayout(for: container)
+                // The entry ends in a newline, whose empty last line is not content.
+                let trailing = layout.extraLineFragmentRect.height
+                content = layout.usedRect(for: container).height - trailing + textView.textContainerInset.height * 2
+            } else {
+                content = 200
+            }
+        }
+        let screenRoom = (NSScreen.screens.first { $0.frame.contains(topLeft) }?.visibleFrame.minY).map { topLeft.y - $0 - 20 }
+        let height = min(max(Self.headerHeight + content + Footer.height, 150), min(Self.maxHeight, screenRoom ?? Self.maxHeight))
+        let frame = NSRect(x: topLeft.x, y: topLeft.y - height, width: LookupPanel.width, height: height.rounded())
+        if frame != panel.frame {
+            panel.setFrame(frame, display: true)
+            panel.invalidateShadow()
         }
     }
 
@@ -279,9 +399,12 @@ final class LookupController: NSObject, NSTextFieldDelegate, NSTextViewDelegate,
     private func lookUp(commit: Bool) {
         onlineTask?.cancel()
         spinner.stopAnimation(nil)
+        clearButton.isHidden = field.stringValue.isEmpty
         let q = query
         guard !q.isEmpty else {
             result = nil
+            hanViet = nil
+            article = nil
             showRecent()
             return
         }
@@ -289,7 +412,7 @@ final class LookupController: NSObject, NSTextFieldDelegate, NSTextViewDelegate,
         do {
             found = try engine.search(q)
         } catch {
-            show(renderer.message("Không đọc được chỉ mục / Could not read the index", error.localizedDescription))
+            showEntry(renderer.message("Không đọc được chỉ mục / Could not read the index", error.localizedDescription))
             return
         }
         let changed = found.query != result?.query
@@ -304,12 +427,13 @@ final class LookupController: NSObject, NSTextFieldDelegate, NSTextViewDelegate,
         onlineTask = Task { [weak self] in
             guard let self else { return }
             let plan = await engine.plan(found, sources: sources)
+            self.plan = plan
             // A section whose source was switched off since it was fetched
             // goes, even for the same word.
             if !plan.hanViet { hanViet = nil }
             if !plan.wikipedia { article = nil }
             let pending = (plan.hanViet && hanViet == nil) || (plan.wikipedia && article == nil)
-            render(pending: pending, resetScroll: changed)
+            present(pending: pending, resetScroll: changed)
             guard pending else { return }
             // While typing, wait for a pause before asking the network.
             if !commit {
@@ -324,7 +448,7 @@ final class LookupController: NSObject, NSTextFieldDelegate, NSTextViewDelegate,
                         let entry = await engine.hanViet.entry(q)
                         guard !Task.isCancelled else { return }
                         self.hanViet = entry
-                        self.render(pending: true, resetScroll: false)
+                        self.present(pending: true, resetScroll: false)
                     }
                 }
                 if plan.wikipedia {
@@ -332,34 +456,104 @@ final class LookupController: NSObject, NSTextFieldDelegate, NSTextViewDelegate,
                         let summary = await Wikipedia.summary(q)
                         guard !Task.isCancelled else { return }
                         self.article = summary
-                        self.render(pending: true, resetScroll: false)
+                        self.present(pending: true, resetScroll: false)
                     }
                 }
             }
-            if !Task.isCancelled { render(pending: false, resetScroll: false) }
+            if !Task.isCancelled { present(pending: false, resetScroll: false) }
         }
     }
 
-    private func render(pending: Bool, resetScroll: Bool) {
+    /// Anything to read goes in the entry view. With nothing to read yet, the
+    /// panel offers choices instead: search online, or a headword the query
+    /// starts. Only with neither does it say "not found".
+    private func present(pending: Bool, resetScroll: Bool) {
         guard let result else { return }
-        show(renderer.result(result, hanViet: hanViet, article: article, pending: pending), resetScroll: resetScroll)
+        if !result.hits.isEmpty || hanViet != nil || article != nil {
+            showEntry(renderer.result(result, hanViet: hanViet, article: article, pending: pending), resetScroll: resetScroll)
+            return
+        }
+        var rows: [ListRow] = []
+        if pending {
+            rows.append(.searchOnline(query: result.query, sources: sourceNames))
+        }
+        if !result.suggestions.isEmpty {
+            let details = engine.dictionaries(for: result.suggestions)
+            rows.append(.header(pending ? "Gợi ý / Suggestions" : "Không có “\(result.query)” — gợi ý / Did you mean"))
+            rows += result.suggestions.map {
+                .word($0, query: result.query, detail: details[$0]?.joined(separator: " · ") ?? "", recent: false)
+            }
+        }
+        if rows.isEmpty {
+            showEntry(renderer.result(result, hanViet: nil, article: nil, pending: false))
+        } else {
+            showList(rows)
+        }
     }
 
-    private func show(_ text: NSAttributedString, resetScroll: Bool = true) {
-        let origin = scrollView.contentView.bounds.origin
+    private var sourceNames: String {
+        [plan.hanViet ? "hvdic" : nil, plan.wikipedia ? "Wikipedia" : nil].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    private func showEntry(_ text: NSAttributedString, resetScroll: Bool = true) {
+        let origin = entryScroll.contentView.bounds.origin
         textView.textStorage?.setAttributedString(text)
+        setMode(.entry)
+        fit()
         if resetScroll {
-            textView.scroll(.zero)
+            entryScroll.contentView.scroll(to: NSPoint(x: 0, y: -Self.headerHeight))
         } else {
-            scrollView.contentView.scroll(to: origin)
-            scrollView.reflectScrolledClipView(scrollView.contentView)
+            entryScroll.contentView.scroll(to: origin)
         }
+        entryScroll.reflectScrolledClipView(entryScroll.contentView)
+    }
+
+    private func showList(_ rows: [ListRow]) {
+        if rows != list.rows { list.rows = rows }
+        setMode(.list)
+        fit()
+        listScroll.contentView.scroll(to: NSPoint(x: 0, y: -Self.headerHeight))
+        listScroll.reflectScrolledClipView(listScroll.contentView)
     }
 
     private func showRecent() {
-        hanViet = nil
-        article = nil
-        show(renderer.recent(Array(engine.history.read().suffix(12).reversed())))
+        let words = Array(engine.history.read().suffix(12).reversed())
+        guard !words.isEmpty else {
+            showEntry(renderer.recent([]))
+            return
+        }
+        let details = engine.dictionaries(for: words)
+        showList([.header("Gần đây / Recent")] + words.map {
+            .word($0, query: "", detail: details[$0]?.joined(separator: " · ") ?? "", recent: true)
+        })
+    }
+
+    private func open(_ row: ListRow) {
+        switch row {
+        case .header:
+            return
+        case .searchOnline:
+            lookUp(commit: true)
+        case .word(let word, _, _, _):
+            field.stringValue = word
+            lookUp(commit: true)
+            field.currentEditor()?.moveToEndOfDocument(nil)
+        }
+    }
+
+    /// ⌘↩: the page an online section came from.
+    @objc func openSource(_ sender: Any?) {
+        guard mode == .entry, let url = article?.url ?? hanViet?.url else {
+            NSSound.beep()
+            return
+        }
+        NSWorkspace.shared.open(url)
+    }
+
+    @objc private func clear() {
+        field.stringValue = ""
+        lookUp(commit: false)
+        panel.makeFirstResponder(field)
     }
 
     private func record(_ q: String) {
@@ -368,12 +562,34 @@ final class LookupController: NSObject, NSTextFieldDelegate, NSTextViewDelegate,
         engine.history.record(q)
     }
 
+    private func updateFooter() {
+        let close = Footer.Hint(label: "Đóng / Close", keys: "esc")
+        switch mode {
+        case .setup:
+            footer.hints = [Footer.Hint(label: "Tải về / Download", keys: "↩", available: setupTask == nil), close]
+        case .list:
+            let open: Footer.Hint = switch list.selectedRow {
+            case .searchOnline: Footer.Hint(label: "Tìm trực tuyến / Search online", keys: "↩")
+            case .word: Footer.Hint(label: "Tra / Look up", keys: "↩")
+            default: Footer.Hint(label: "Tra / Look up", keys: "↩", available: false)
+            }
+            footer.hints = [Footer.Hint(label: "Chọn / Select", keys: "↑↓"), open, close]
+        case .entry:
+            let source = article != nil ? "Wikipedia" : (hanViet != nil ? "hvdic" : nil)
+            footer.hints = [
+                Footer.Hint(label: source.map { "Mở \($0) / Open \($0)" } ?? "Mở trang / Open page", keys: "⌘↩",
+                            available: source != nil),
+                close,
+            ]
+        }
+    }
+
     // MARK: - First run
 
     private func showSetup() {
-        scrollView.isHidden = true
-        setupView.isHidden = false
         if setupTask == nil { setupView.state = .idle }
+        setMode(.setup)
+        fit()
     }
 
     private func runSetup() {
@@ -390,36 +606,42 @@ final class LookupController: NSObject, NSTextFieldDelegate, NSTextViewDelegate,
                 guard let self else { return }
                 engine.reopen()
                 setupTask = nil
-                setupView.isHidden = true
-                scrollView.isHidden = false
-                if query.isEmpty { showRecent() } else { lookUp(commit: true) }
+                lookUp(commit: !query.isEmpty)
                 panel.makeFirstResponder(field)
             } catch {
                 self?.setupTask = nil
                 self?.setupView.state = .failed(error.localizedDescription)
             }
+            self?.updateFooter()
         }
+        updateFooter()
     }
 
     // MARK: - Delegates
 
     func controlTextDidChange(_ notification: Notification) {
+        clearButton.isHidden = field.stringValue.isEmpty
         guard engine.hasIndex, setupTask == nil else { return }
         lookUp(commit: false)
     }
 
     func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
-        let clip = scrollView.contentView
-        let page = clip.bounds.height - 40
+        let page = entryScroll.contentView.bounds.height - 40
         switch selector {
         case #selector(NSResponder.insertNewline(_:)):
-            if !engine.hasIndex { runSetup() } else { lookUp(commit: true) }
+            if !engine.hasIndex {
+                runSetup()
+            } else if mode == .list, let row = list.selectedRow {
+                open(row)
+            } else {
+                lookUp(commit: true)
+            }
         case #selector(NSResponder.cancelOperation(_:)):
             close()
         case #selector(NSResponder.moveUp(_:)):
-            scrollBy(-48)
+            if mode == .list { list.move(-1) } else { scrollBy(-48) }
         case #selector(NSResponder.moveDown(_:)):
-            scrollBy(48)
+            if mode == .list { list.move(1) } else { scrollBy(48) }
         case #selector(NSResponder.scrollPageUp(_:)), #selector(NSResponder.pageUp(_:)):
             scrollBy(-page)
         case #selector(NSResponder.scrollPageDown(_:)), #selector(NSResponder.pageDown(_:)):
@@ -431,11 +653,12 @@ final class LookupController: NSObject, NSTextFieldDelegate, NSTextViewDelegate,
     }
 
     private func scrollBy(_ delta: CGFloat) {
-        let clip = scrollView.contentView
-        let maxY = max(0, textView.frame.height - clip.bounds.height)
-        let y = min(max(0, clip.bounds.origin.y + delta), maxY)
+        let clip = entryScroll.contentView
+        let minY = -Self.headerHeight
+        let maxY = max(minY, textView.frame.height - clip.bounds.height + 4)
+        let y = min(max(minY, clip.bounds.origin.y + delta), maxY)
         clip.scroll(to: NSPoint(x: 0, y: y))
-        scrollView.reflectScrolledClipView(clip)
+        entryScroll.reflectScrolledClipView(clip)
     }
 
     func textView(_ textView: NSTextView, clickedOnLink link: Any, at charIndex: Int) -> Bool {
@@ -451,6 +674,12 @@ final class LookupController: NSObject, NSTextFieldDelegate, NSTextViewDelegate,
         guard url.scheme == "https" || url.scheme == "http" else { return true }
         NSWorkspace.shared.open(url)
         return true
+    }
+
+    func windowDidMove(_ notification: Notification) {
+        let frame = panel.frame
+        topLeft = NSPoint(x: frame.minX, y: frame.maxY)
+        UserDefaults.standard.set(NSStringFromPoint(topLeft!), forKey: "LookupPanelTopLeft")
     }
 
     func windowDidResignKey(_ notification: Notification) {

@@ -87,3 +87,27 @@ final class ReviewTests: XCTestCase {
         XCTAssertThrowsError(try Setup.verify(file, sha256: String(repeating: "0", count: 64)))
     }
 }
+
+final class ListSupportTests: XCTestCase {
+    func testPrefixHighlightIgnoresCaseAndDiacritics() {
+        XCTAssertEqual(matchedPrefixLength("nghiên cứu", "nghien"), 6)
+        XCTAssertEqual(matchedPrefixLength("nghiên cứu", "nghien c"), 8)
+        XCTAssertEqual(matchedPrefixLength("Đường", "duo"), 3)
+        XCTAssertEqual(matchedPrefixLength("Serendipity", "seren"), 5)
+        XCTAssertEqual(matchedPrefixLength("serendipity", "dip"), 0)
+        XCTAssertEqual(matchedPrefixLength("tra", ""), 0)
+        XCTAssertEqual(matchedPrefixLength("tra", "trade"), 0)
+    }
+
+    func testDictionariesAreListedInDictionaryOrder() throws {
+        let paths = try temporaryPaths(self)
+        try writeStarDict(paths.base(of: DictionarySpec.all[0]), [("run", "- chạy")])
+        try writeStarDict(paths.base(of: DictionarySpec.all[1]), [("ăn", "- eat")])
+        try writeStarDict(paths.base(of: DictionarySpec.all[2]), [("run", "走る")])
+        try Index.build(paths: paths)
+        let found = Engine(paths: paths).dictionaries(for: ["Run", "ăn", "zzz"])
+        XCTAssertEqual(found["Run"], ["Anh-Việt", "Anh-Nhật"])
+        XCTAssertEqual(found["ăn"], ["Việt-Anh"])
+        XCTAssertEqual(found["zzz"], [])
+    }
+}

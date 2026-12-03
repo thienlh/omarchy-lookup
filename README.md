@@ -99,7 +99,7 @@ unchanged.
 There is a native Mac app in [`macos/`](macos/): a menu bar app that reads the same three
 dictionaries plus the Hán-Việt and Wikipedia sections, set the way Dictionary.app sets an
 entry, in macOS 26's Liquid Glass design. It is Swift and AppKit only, with no Python,
-Omarchy or Homebrew needed. It runs on macOS 26 or later and builds with Xcode 26.1 or later.
+Omarchy or Homebrew needed. It runs on macOS 26 or later and builds with Xcode 26 or later.
 
 ```bash
 cd macos && ./build.sh --install     # needs Xcode; installs ~/Applications/Lookup.app
@@ -115,8 +115,10 @@ On first launch it offers to download the dictionaries (~12 MB) and builds its o
   apps with no permission at all. You can bind a key to it in System Settings › Keyboard ›
   Keyboard Shortcuts › Services.
 - **Type into the panel.** Results update as you type; the online sections arrive after a
-  short pause. Links work: suggestions and Han characters look themselves up, and
-  "Read on Wikipedia" opens the article.
+  short pause. With nothing typed it lists your recent words, and when a word isn't in
+  any dictionary it lists the headwords it starts plus an option to search online.
+  <kbd>↑</kbd><kbd>↓</kbd> move through the list, <kbd>↩</kbd> opens, <kbd>⌘↩</kbd>
+  opens the Wikipedia or hvdic page, and the footer always shows which keys apply.
 - **From anywhere else:** `open lookup:serendipity` works from Shortcuts, Raycast, Alfred
   or a script.
 
