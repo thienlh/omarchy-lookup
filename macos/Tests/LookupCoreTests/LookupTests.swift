@@ -38,6 +38,11 @@ final class TextTests: XCTestCase {
         for text in ["", "happy", "nghiên cứu", "ひらがな", "한글", "Ω"] { XCTAssertFalse(hasHan(text), text) }
     }
 
+    func testHasKana() {
+        for text in ["ひらがな", "カタカナ", "食べる", "コーヒー", "ｱｲｳ"] { XCTAssertTrue(hasKana(text), text) }
+        for text in ["", "happy", "nghiên cứu", "學", "日本語", "한글"] { XCTAssertFalse(hasKana(text), text) }
+    }
+
     func testStripControlKeepsNewlinesAndDropsEscapes() {
         XCTAssertEqual(stripControl("a\u{1B}]0;evil\u{07}b\nc\td\u{0}"), "a]0;evilb\nc\td")
     }
@@ -106,7 +111,7 @@ final class BuildTests: XCTestCase {
             try writeStarDict(paths.base(of: dictionary), [("word", "@word /wɜːd/\n- \(dictionary.name)")])
         }
         try Index.build(paths: paths)
-        let engine = Engine(paths: paths)
+        let engine = Engine(paths: paths, systemDictionary: EmptySystemDictionary())
         let result = try engine.search("WORD")
         XCTAssertEqual(result.hits.map(\.dictionary), DictionarySpec.all.map(\.name))
         XCTAssertFalse(FileManager.default.fileExists(atPath: paths.database.path + ".tmp"))
@@ -203,6 +208,7 @@ final class SearchTests: XCTestCase {
 
     func testWantsWikipedia() {
         XCTAssertFalse(wantsWikipedia(["Việt-Anh"]))
+        XCTAssertFalse(wantsWikipedia(["Nhật-Anh"]))
         XCTAssertTrue(wantsWikipedia(["Anh-Việt"]))
         XCTAssertTrue(wantsWikipedia([]))
         XCTAssertTrue(wantsWikipedia(["Việt-Anh", "Anh-Nhật"]))

@@ -69,18 +69,6 @@
 			</array>
 		</dict>
 	</array>
-	<!-- The EJ-GENE95 tarball is only served over plain HTTP. -->
-	<key>NSAppTransportSecurity</key>
-	<dict>
-		<key>NSExceptionDomains</key>
-		<dict>
-			<key>download.huzheng.org</key>
-			<dict>
-				<key>NSExceptionAllowsInsecureHTTPLoads</key>
-				<true/>
-			</dict>
-		</dict>
-	</dict>
 	<key>NSAccessibilityUsageDescription</key>
 	<string>Lookup reads the text you have selected so the keyboard shortcut can look it up.</string>
 </dict>

@@ -84,3 +84,25 @@ final class FakeNetwork: @unchecked Sendable {
         }
     }
 }
+
+/// Hermetic substitute for macOS Dictionary Services in unit tests.
+struct FakeSystemDictionary: SystemDictionaryProviding {
+    var isAvailable: Bool = true
+    var displayName: String? = "Fake WISDOM"
+    var hits: [String: [Hit]] = [:]
+    var prefixSuggestions: [String: [String]] = [:]
+
+    func lookup(_ query: String) -> [Hit] {
+        hits[query] ?? hits[query.lowercased()] ?? []
+    }
+
+    func suggestions(for query: String, limit: Int) -> [String] {
+        Array((prefixSuggestions[query] ?? prefixSuggestions[query.lowercased()] ?? []).prefix(limit))
+    }
+
+    func contains(_ word: String) -> [String] {
+        let matched = lookup(word)
+        let names = Set(matched.map(\.dictionary))
+        return [DictionarySpec.englishJapanese, DictionarySpec.japaneseEnglish].filter(names.contains)
+    }
+}

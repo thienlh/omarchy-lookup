@@ -7,12 +7,18 @@ public final class Engine {
     public let paths: Paths
     public let history: History
     public let hanViet: HanVietClient
+    public let systemDictionary: any SystemDictionaryProviding
     var db: Database?
 
-    public init(paths: Paths = .standard, fetch: @escaping Fetcher = urlSessionFetcher) {
+    public init(
+        paths: Paths = .standard,
+        fetch: @escaping Fetcher = urlSessionFetcher,
+        systemDictionary: any SystemDictionaryProviding = SystemJapaneseDictionary.shared
+    ) {
         self.paths = paths
         history = History(url: paths.history)
         hanViet = HanVietClient(paths: paths, fetch: fetch)
+        self.systemDictionary = systemDictionary
     }
 
     public var hasIndex: Bool {
@@ -29,13 +35,33 @@ public final class Engine {
         if db == nil {
             db = try Database(path: paths.database.path, readOnly: true)
         }
-        return try LookupCore.search(db!, query)
+        let sqlResult = try LookupCore.search(db!, query, allowedDictionaries: DictionarySpec.indexedNames)
+        let systemHits = systemDictionary.lookup(sqlResult.query)
+        let combined = sqlResult.hits + systemHits
+        if !combined.isEmpty {
+            let rank = { (hit: Hit) in DictionarySpec.order[hit.dictionary] ?? DictionarySpec.order.count }
+            let sorted = combined.enumerated()
+                .sorted { (rank($0.element), $0.offset) < (rank($1.element), $1.offset) }
+                .map(\.element)
+            let matched = !sqlResult.hits.isEmpty ? sqlResult.matched : (systemHits.first?.word ?? sqlResult.query)
+            return SearchResult(query: sqlResult.query, hits: sorted, suggestions: [], matched: matched)
+        }
+        let systemSuggestions = systemDictionary.suggestions(for: sqlResult.query, limit: 15)
+        var seen = Set<String>()
+        let merged = (sqlResult.suggestions + systemSuggestions)
+            .filter { seen.insert($0.lowercased()).inserted }
+            .sorted { ($0.count, $0) < ($1.count, $1) }
+        return SearchResult(
+            query: sqlResult.query, hits: [], suggestions: Array(merged.prefix(15)), matched: sqlResult.query)
     }
 
     public func entryCount() -> Int? {
-        guard hasIndex, let db = try? Database(path: paths.database.path, readOnly: true),
-              let rows = try? db.query("SELECT count(*) FROM entries")
-        else { return nil }
+        guard hasIndex, let db = try? Database(path: paths.database.path, readOnly: true) else { return nil }
+        let names = DictionarySpec.indexedNames.sorted()
+        let placeholders = (0..<names.count).map { "?\($0 + 1)" }.joined(separator: ", ")
+        guard let rows = try? db.query("SELECT count(*) FROM entries WHERE dict IN (\(placeholders))", names) else {
+            return nil
+        }
         return Int(rows.first?.first ?? "")
     }
 }
@@ -46,9 +72,9 @@ extension Engine {
     public func dictionaries(for words: [String]) -> [String: [String]] {
         var out: [String: [String]] = [:]
         for word in words {
-            guard let rows = try? lookupRows(word) else { continue }
-            let names = Set(rows)
-            out[word] = DictionarySpec.all.map(\.name).filter(names.contains)
+            var names = Set((try? lookupRows(word)) ?? []).intersection(DictionarySpec.indexedNames)
+            names.formUnion(systemDictionary.contains(word))
+            out[word] = DictionarySpec.displayOrder.filter(names.contains)
         }
         return out
     }

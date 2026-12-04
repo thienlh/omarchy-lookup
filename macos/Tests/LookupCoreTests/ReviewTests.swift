@@ -22,7 +22,8 @@ final class ReviewTests: XCTestCase {
             do { try Index.build(paths: paths) } catch { errors.add(error) }
         }
         XCTAssertEqual(errors.count, 0, "\(errors)")
-        XCTAssertEqual(Engine(paths: paths).entryCount(), 9000)
+        XCTAssertEqual(Engine(paths: paths, systemDictionary: EmptySystemDictionary()).entryCount(),
+                       DictionarySpec.all.count * 3000)
         let leftovers = try FileManager.default.contentsOfDirectory(atPath: paths.appDir.path).filter { $0.hasSuffix(".tmp") }
         XCTAssertEqual(leftovers, [])
     }
@@ -40,7 +41,7 @@ final class ReviewTests: XCTestCase {
     func testHanTextIsNeverSentToWikipediaEvenWithHvdicOff() async throws {
         let paths = try temporaryPaths(self)
         try "nhất\n".write(to: paths.syllables, atomically: true, encoding: .utf8)
-        let engine = Engine(paths: paths, fetch: FakeNetwork().fetcher)
+        let engine = Engine(paths: paths, fetch: FakeNetwork().fetcher, systemDictionary: EmptySystemDictionary())
         let han = SearchResult(query: "學", hits: [], suggestions: [], matched: "學")
         let reading = SearchResult(query: "nhất", hits: [], suggestions: [], matched: "nhất")
         let english = SearchResult(query: "run", hits: [Hit(dictionary: "Anh-Việt", word: "run", body: "")],
@@ -103,11 +104,15 @@ final class ListSupportTests: XCTestCase {
         let paths = try temporaryPaths(self)
         try writeStarDict(paths.base(of: DictionarySpec.all[0]), [("run", "- chạy")])
         try writeStarDict(paths.base(of: DictionarySpec.all[1]), [("ăn", "- eat")])
-        try writeStarDict(paths.base(of: DictionarySpec.all[2]), [("run", "走る")])
         try Index.build(paths: paths)
-        let found = Engine(paths: paths).dictionaries(for: ["Run", "ăn", "zzz"])
+        let system = FakeSystemDictionary(hits: [
+            "run": [Hit(dictionary: "Anh-Nhật", word: "run", body: "走る")],
+            "食べる": [Hit(dictionary: "Nhật-Anh", word: "食べる", body: "eat")],
+        ])
+        let found = Engine(paths: paths, systemDictionary: system).dictionaries(for: ["Run", "ăn", "食べる", "zzz"])
         XCTAssertEqual(found["Run"], ["Anh-Việt", "Anh-Nhật"])
         XCTAssertEqual(found["ăn"], ["Việt-Anh"])
+        XCTAssertEqual(found["食べる"], ["Nhật-Anh"])
         XCTAssertEqual(found["zzz"], [])
     }
 }

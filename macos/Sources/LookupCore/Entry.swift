@@ -6,6 +6,7 @@ import Foundation
 public struct Entry: Equatable, Sendable {
     public enum Line: Equatable, Sendable {
         case partOfSpeech(String)
+        case heading(String)
         case definition(String)
         case example(String, translation: String?)
         case text(String)
@@ -14,9 +15,22 @@ public struct Entry: Equatable, Sendable {
     public let dictionary: String
     public let headword: String
     public let ipa: String?
+    public let reading: String?
     public let lines: [Line]
 
+    public init(dictionary: String, headword: String, ipa: String?, reading: String? = nil, lines: [Line]) {
+        self.dictionary = dictionary
+        self.headword = headword
+        self.ipa = ipa
+        self.reading = reading
+        self.lines = lines
+    }
+
     public init(_ hit: Hit) {
+        if let prebuilt = hit.entry {
+            self = prebuilt
+            return
+        }
         dictionary = hit.dictionary
         headword = hit.word
         var ipa: String?
@@ -59,6 +73,7 @@ public struct Entry: Equatable, Sendable {
             }
         }
         self.ipa = ipa
+        self.reading = nil
         self.lines = lines
     }
 }
@@ -98,11 +113,16 @@ public func renderPlain(_ result: SearchResult, hanViet: HanVietEntry? = nil, ar
     for hit in result.hits {
         let entry = Entry(hit)
         var head = entry.headword
-        if let ipa = entry.ipa { head += "  /\(ipa)/" }
+        if let ipa = entry.ipa {
+            head += "  /\(ipa)/"
+        } else if let reading = entry.reading {
+            head += "  \(reading)"
+        }
         out.append("\(head)  [\(entry.dictionary)]")
         for line in entry.lines {
             switch line {
             case .partOfSpeech(let s): out.append(s)
+            case .heading(let s): out.append("  \(s)")
             case .definition(let s): out.append("  \(s)")
             case .example(let s, let translation):
                 out.append("    \(s)" + (translation.map { " → \($0)" } ?? ""))

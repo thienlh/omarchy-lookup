@@ -221,7 +221,9 @@ public actor HanVietClient {
     }
 
     public func wants(_ query: String) -> Bool {
-        hasHan(query) || isReading(query)
+        // Japanese words with kana (e.g. 食べる) are not Chinese/Hán-Việt.
+        guard !hasKana(query) else { return false }
+        return hasHan(query) || isReading(query)
     }
 
     public func entry(_ query: String) async -> HanVietEntry? {
@@ -308,7 +310,7 @@ extension Engine {
         let isHanViet = await hanViet.wants(result.query)
         return OnlinePlan(
             hanViet: sources.hanViet && isHanViet,
-            wikipedia: sources.wikipedia && !isHanViet && wantsWikipedia(result.dictionaries))
+            wikipedia: sources.wikipedia && !isHanViet && !hasKana(result.query) && wantsWikipedia(result.dictionaries))
     }
 }
 
