@@ -31,17 +31,20 @@ public struct Paths: Sendable {
     }
 }
 
-/// One of the three StarDict dictionaries. Downloaded, never shipped: neither
-/// upstream states redistribution terms.
+/// A StarDict dictionary downloaded and indexed locally. Downloaded, never
+/// shipped: upstream does not state redistribution terms. The Japanese–English
+/// dictionary on macOS comes from Apple's built-in Dictionary Services instead.
 public struct DictionarySpec: Sendable, Equatable {
     public enum Source: Sendable, Equatable {
         /// `url` + each of `.ifo`, `.idx`, `.dict.dz`.
         case files(String)
         /// A `.tar.bz2` holding the three files somewhere inside it, and its
-        /// SHA-256. It is only served over plain HTTP, so the digest is what
-        /// stops a tampered archive from becoming definitions in the index.
+        /// SHA-256.
         case tarball(String, sha256: String)
     }
+
+    public static let englishJapanese = "Anh-Nhật"
+    public static let japaneseEnglish = "Nhật-Anh"
 
     public let name: String
     public let base: String
@@ -57,18 +60,23 @@ public struct DictionarySpec: Sendable, Equatable {
         DictionarySpec(
             name: "Việt-Anh", base: "vi-en/star_vietanh", headwords: "vi",
             source: .files("https://raw.githubusercontent.com/dynamotn/stardict-vi/master/vi-en/star_vietanh")),
-        DictionarySpec(
-            name: "Anh-Nhật", base: "en-ja/ej-gene95", headwords: "en",
-            source: .tarball("http://download.huzheng.org/ja/stardict-ej-gene95-2.4.2.tar.bz2",
-                             sha256: "e7bf6b4ec27883dadec000ffa084b2cc2a591886ee71195bcc9024ac254ca4e1")),
     ]
 
+    /// Names stored in the local SQLite index. Used to ignore legacy rows
+    /// (e.g. old EJ-GENE95 entries) before the user rebuilds the index.
+    public static let indexedNames: Set<String> = Set(all.map(\.name))
+
+    /// Display order for all offline dictionaries, including macOS Dictionary Services.
+    public static let displayOrder: [String] = all.map(\.name) + [englishJapanese, japaneseEnglish]
+
     public static let order: [String: Int] = Dictionary(
-        uniqueKeysWithValues: all.enumerated().map { ($1.name, $0) })
+        uniqueKeysWithValues: displayOrder.enumerated().map { ($1, $0) })
 
     /// INFLECTIONS is English morphology. Applied to Vietnamese headwords it
     /// matches by accident: "bus" would find "bu", "this" would find "thi".
-    public static let englishHeadwords: Set<String> = Set(all.filter { $0.headwords == "en" }.map(\.name))
+    /// Also used to gate English Wikipedia lookups.
+    public static let englishHeadwords: Set<String> = Set(
+        all.filter { $0.headwords == "en" }.map(\.name) + [englishJapanese])
 }
 
 public let starDictExtensions = [".ifo", ".idx", ".dict.dz"]

@@ -12,6 +12,7 @@ final class SettingsModel: ObservableObject {
     @Published var entries: Int?
     @Published var rebuilding: String?
     @Published var historyCount = 0
+    @Published var japaneseDictionary: String?
 
     let engine: Engine
     /// Registers the shortcut and reports whether the system accepted it.
@@ -29,6 +30,7 @@ final class SettingsModel: ObservableObject {
         loginItem = SMAppService.mainApp.status
         entries = engine.entryCount()
         historyCount = engine.history.read().count
+        japaneseDictionary = engine.systemDictionary.displayName
     }
 
     /// The Accessibility and Login Items grants happen in System Settings, so
@@ -173,6 +175,20 @@ struct SettingsView: View {
             }
 
             Section("Từ điển / Dictionaries") {
+                LabeledContent("Anh-Nhật / Nhật-Anh") {
+                    if let name = model.japaneseDictionary {
+                        Text(name).foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail)
+                    } else {
+                        Button("Mở Từ điển / Open Dictionary…") {
+                            NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/Dictionary.app"))
+                        }
+                    }
+                }
+                if model.japaneseDictionary == nil {
+                    Text("Bật “Japanese - English” trong cài đặt của ứng dụng Từ điển (Dictionary.app) để tra tiếng Nhật.\n"
+                        + "Enable “Japanese - English” in Dictionary.app Settings to look up Japanese.")
+                        .settingsFootnote()
+                }
                 LabeledContent("Chỉ mục / Index") {
                     if let rebuilding = model.rebuilding {
                         HStack(spacing: 6) {

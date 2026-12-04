@@ -70,12 +70,15 @@ struct Renderer {
         return out
     }
 
-    private func header(_ word: String, ipa: String?, tag: String, first: Bool) -> NSAttributedString {
+    private func header(_ word: String, ipa: String?, reading: String? = nil, tag: String, first: Bool) -> NSAttributedString {
         let out = NSMutableAttributedString(
             string: word, attributes: [.font: serif(26), .foregroundColor: NSColor.labelColor])
         if let ipa {
             out.append(NSAttributedString(
                 string: "   /\(ipa)/", attributes: [.font: body, .foregroundColor: NSColor.secondaryLabelColor]))
+        } else if let reading {
+            out.append(NSAttributedString(
+                string: "   \(reading)", attributes: [.font: body, .foregroundColor: NSColor.secondaryLabelColor]))
         }
         out.append(NSAttributedString(string: "\n"))
         out.addAttribute(.paragraphStyle, value: paragraph(before: first ? 0 : 22, after: 1),
@@ -87,7 +90,7 @@ struct Renderer {
 
     func entry(_ entry: Entry, first: Bool) -> NSAttributedString {
         let out = NSMutableAttributedString(attributedString:
-            header(entry.headword, ipa: entry.ipa, tag: entry.dictionary, first: first))
+            header(entry.headword, ipa: entry.ipa, reading: entry.reading, tag: entry.dictionary, first: first))
         var sense = 0
         var idiom = false
         for line in entry.lines {
@@ -97,6 +100,9 @@ struct Renderer {
                 idiom = false
                 out.append(self.line(s, font: italic(.systemFont(ofSize: 13, weight: .medium)),
                                      color: .secondaryLabelColor, style: paragraph(before: 6, after: 4)))
+            case .heading(let s):
+                out.append(self.line(s, font: .systemFont(ofSize: 13.5, weight: .semibold),
+                                     color: .labelColor, style: paragraph(before: 6, after: 2)))
             case .definition(let s) where idiom:
                 out.append(self.line(s, font: body, color: .labelColor, style: paragraph(indent: 22, after: 3)))
             case .definition(let s):

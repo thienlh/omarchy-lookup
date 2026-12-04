@@ -709,11 +709,11 @@ final class SetupView: NSView {
 
     private let title = NSTextField(labelWithString: "Tải từ điển / Download the dictionaries")
     private let detail = NSTextField(wrappingLabelWithString: """
-        Anh-Việt, Việt-Anh và Anh-Nhật (~12 MB) được tải một lần và lập chỉ mục trên máy này (~105 MB). \
-        Sau đó tra từ hoàn toàn offline.
+        Anh-Việt và Việt-Anh (~10 MB) được tải một lần và lập chỉ mục trên máy này (~95 MB). \
+        Anh-Nhật / Nhật-Anh dùng từ điển có sẵn của macOS. Sau đó tra từ hoàn toàn offline.
 
-        Anh-Việt, Việt-Anh and Anh-Nhật (~12 MB) are downloaded once and indexed on this Mac (~105 MB). \
-        After that, lookups work offline.
+        Anh-Việt and Việt-Anh (~10 MB) are downloaded once and indexed on this Mac (~95 MB). \
+        Japanese–English uses macOS’s built-in Dictionary. After that, lookups work offline.
         """)
     private let progress = NSProgressIndicator()
     private let status = NSTextField(labelWithString: "")

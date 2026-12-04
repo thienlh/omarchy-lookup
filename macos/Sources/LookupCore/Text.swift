@@ -50,6 +50,14 @@ public func hasHan(_ text: String) -> Bool {
     }
 }
 
+/// True if the text contains Japanese Hiragana or Katakana.
+public func hasKana(_ text: String) -> Bool {
+    text.unicodeScalars.contains { s in
+        (0x3040...0x309F).contains(s.value) || (0x30A0...0x30FF).contains(s.value)
+            || (0x31F0...0x31FF).contains(s.value) || (0xFF66...0xFF9F).contains(s.value)
+    }
+}
+
 /// Percent-encode everything but the RFC 3986 unreserved set, plus `extra`.
 /// `CharacterSet.alphanumerics` would let non-ASCII letters through.
 func percentEncode(_ s: String, keeping extra: String = "") -> String {
