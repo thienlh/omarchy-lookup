@@ -277,7 +277,7 @@ equivalent is system frameworks only (`zlib` and `sqlite3` from the SDK, `tar` a
 ```bash
 cd macos
 swift test                 # hermetic like the Python suite: temp dirs, fake Fetcher
-./build.sh                 # universal release build -> build/Lookup.app
+./build.sh                 # arm64 release build -> build/Lookup.app
 ./build.sh --install       # copy to ~/Applications, register Services, launch
 ```
 

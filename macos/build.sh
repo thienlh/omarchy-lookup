@@ -7,8 +7,8 @@ cd "$(dirname "$0")"
 install=false
 [[ "${1:-}" == "--install" ]] && install=true
 
-swift build -c release --arch arm64 --arch x86_64
-bin="$(swift build -c release --arch arm64 --arch x86_64 --show-bin-path)"
+swift build -c release --arch arm64
+bin="$(swift build -c release --arch arm64 --show-bin-path)"
 
 app=build/Lookup.app
 rm -rf "$app"
