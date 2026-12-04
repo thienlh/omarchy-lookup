@@ -47,13 +47,13 @@ struct Renderer {
                 let notFound = NSMutableAttributedString(
                     string: result.query, attributes: [.font: serif(22), .foregroundColor: NSColor.labelColor])
                 notFound.append(NSAttributedString(
-                    string: "  không tìm thấy / not found\n",
+                    string: "  \(L("entry.notFound", "not found"))\n",
                     attributes: [.font: body, .foregroundColor: NSColor.secondaryLabelColor]))
                 notFound.addAttribute(.paragraphStyle, value: paragraph(after: 10), range: NSRange(location: 0, length: notFound.length))
                 out.append(notFound)
             }
             if !result.suggestions.isEmpty {
-                out.append(line("Có phải bạn tìm / Did you mean", font: small, color: .secondaryLabelColor,
+                out.append(line(L("entry.didYouMean", "Did you mean"), font: small, color: .secondaryLabelColor,
                                 style: paragraph(after: 4)))
                 out.append(wordLinks(result.suggestions, style: paragraph(after: 16)))
             }
@@ -140,7 +140,9 @@ struct Renderer {
 
     private func hanVietSection(_ query: String, _ entry: HanVietEntry, first: Bool) -> NSAttributedString {
         let out = NSMutableAttributedString(attributedString: header(
-            query, ipa: nil, tag: entry.reading.isEmpty ? "Hán-Việt" : "Hán-Việt · âm \(entry.reading)", first: first))
+            query, ipa: nil,
+            tag: entry.reading.isEmpty ? "Hán-Việt" : L("entry.hanVietReading", "Hán-Việt · reading %@", entry.reading),
+            first: first))
         if !entry.chars.isEmpty {
             let chars = NSMutableAttributedString()
             for (i, char) in entry.chars.enumerated() {
@@ -148,7 +150,7 @@ struct Renderer {
                 var attributes: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 24)]
                 if let link = WordLink.url(char) {
                     attributes[.link] = link
-                    attributes[.toolTip] = "Tra / Look up \(char)"
+                    attributes[.toolTip] = L("entry.lookUpWord", "Look up %@", char)
                 }
                 chars.append(NSAttributedString(string: char, attributes: attributes))
             }
@@ -170,7 +172,7 @@ struct Renderer {
     private func wikipedia(_ article: Article, first: Bool) -> NSAttributedString {
         let out = NSMutableAttributedString(attributedString: header(article.title, ipa: nil, tag: "Wikipedia", first: first))
         out.append(line(article.extract, font: body, color: .labelColor, style: paragraph(after: 6)))
-        out.append(source("Đọc trên Wikipedia / Read on Wikipedia", article.url, license: "CC BY-SA 4.0"))
+        out.append(source(L("entry.readOnWikipedia", "Read on Wikipedia"), article.url, license: "CC BY-SA 4.0"))
         return out
     }
 
@@ -193,15 +195,15 @@ struct Renderer {
     func recent(_ words: [String]) -> NSAttributedString {
         let out = NSMutableAttributedString()
         if words.isEmpty {
-            out.append(line("Gõ một từ để tra / Type a word to look it up", font: body,
+            out.append(line(L("entry.empty.title", "Type a word to look it up"), font: body,
                             color: .secondaryLabelColor, style: paragraph(after: 6)))
             out.append(line(
-                "Hoặc chọn chữ ở bất cứ đâu rồi bấm phím tắt, hay dùng Services › Look Up in Lookup.\n"
-                    + "Or select text anywhere and press the shortcut, or use Services › Look Up in Lookup.",
+                L("entry.empty.detail",
+                  "Or select text anywhere and press the shortcut, or use Services › Look Up in Lookup."),
                 font: small, color: .tertiaryLabelColor, style: paragraph(after: 6)))
             return out
         }
-        out.append(line("Gần đây / Recent", font: small, color: .secondaryLabelColor, style: paragraph(after: 4)))
+        out.append(line(L("panel.list.recent", "Recent"), font: small, color: .secondaryLabelColor, style: paragraph(after: 4)))
         out.append(wordLinks(words, style: paragraph(after: 6)))
         return out
     }

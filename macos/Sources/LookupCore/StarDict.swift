@@ -9,10 +9,18 @@ public enum LookupError: Error, Equatable, LocalizedError {
 
     public var errorDescription: String? {
         switch self {
-        case .corrupt(let what): "Dữ liệu hỏng / corrupt data: \(what)"
-        case .missingData(let what): "Thiếu dữ liệu từ điển / missing dictionary data: \(what)"
-        case .database(let what): "Lỗi cơ sở dữ liệu / database error: \(what)"
-        case .download(let what): "Không tải được / download failed: \(what)"
+        case .corrupt(let what):
+            String(format: NSLocalizedString("error.corrupt", bundle: .main, value: "Corrupt data: %@", comment: ""),
+                   locale: .current, what)
+        case .missingData(let what):
+            String(format: NSLocalizedString("error.missingData", bundle: .main, value: "Missing dictionary data: %@", comment: ""),
+                   locale: .current, what)
+        case .database(let what):
+            String(format: NSLocalizedString("error.database", bundle: .main, value: "Database error: %@", comment: ""),
+                   locale: .current, what)
+        case .download(let what):
+            String(format: NSLocalizedString("error.download", bundle: .main, value: "Download failed: %@", comment: ""),
+                   locale: .current, what)
         }
     }
 }

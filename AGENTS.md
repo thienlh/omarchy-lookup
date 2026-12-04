@@ -24,8 +24,10 @@ the repo or the package.
   point is that `install.sh` works with nothing but `python3`.
 - **Never vendor dictionary data.** `lookup fetch` downloads it. It is large and neither
   upstream states redistribution terms.
-- **User-facing strings are bilingual** (Vietnamese / English), e.g.
-  `không tìm thấy / not found`.
+- **User-facing strings are bilingual** (Vietnamese / English) in the Linux CLI/popup, e.g.
+  `không tìm thấy / not found`. On macOS, the GUI uses standard `.lproj` localization
+  (`macos/Resources/en.lproj` and `vi.lproj`) so each element renders in one language at a time;
+  only `--print` stays bilingual for parity with `lookup.py`.
 - **Commit messages explain why, and carry no AI attribution trailers** — no
   `Co-Authored-By`, no "generated with" footer.
 
@@ -311,7 +313,9 @@ As with the popup, tests do not prove the UI. On a Mac you can drive the real th
   bundle has been opened once.
 - `osascript -e 'tell application "System Events" to keystroke "nghien cuu"'` types
   into the panel, and `key code 53` is Esc. System Events can also click buttons by
-  title (`click button "Tải về / Download" of window 1` of process `Lookup`).
+  title (`click button "Download" of window 1` of process `Lookup`, or `"Tải về"` in Vietnamese).
+- Test a specific UI language with `-AppleLanguages "(en)"` or `-AppleLanguages "(vi)"` on
+  `macos/build/Lookup.app/Contents/MacOS/Lookup`.
 - `NSPerformService("Look Up in Lookup", pasteboard)` from a small Swift script
   exercises the Services path, after `/System/Library/CoreServices/pbs -update`.
 - Screenshots: find the window number with `CGWindowListCopyWindowInfo` (owner

@@ -1,0 +1,105 @@
+/* Menus */
+"menu.lookUp" = "Look Up…";
+"menu.settings" = "Settings…";
+"menu.about" = "About Lookup";
+"menu.quit" = "Quit Lookup";
+"menu.edit" = "Edit";
+"menu.undo" = "Undo";
+"menu.redo" = "Redo";
+"menu.cut" = "Cut";
+"menu.copy" = "Copy";
+"menu.paste" = "Paste";
+"menu.selectAll" = "Select All";
+"menu.find" = "Find…";
+"menu.findNext" = "Find Next";
+"menu.window" = "Window";
+"menu.close" = "Close";
+
+/* About */
+"about.credits" = "Anh-Việt and Việt-Anh from the Open Vietnamese Dictionary Project (downloaded on first run, not bundled). Japanese–English uses macOS’s built-in Dictionary. Online sections come from English Wikipedia (CC BY-SA 4.0) and hvdic.thivien.net.";
+
+/* Panel */
+"panel.search.placeholder" = "Look up";
+"panel.search.placeholderWithLast" = "Look up — %@";
+"panel.search.clear" = "Clear";
+"panel.online.loading" = "Asking online sources…";
+"panel.error.readIndex" = "Could not read the index";
+"panel.list.accessibilityLabel" = "Results";
+"panel.list.suggestions" = "Suggestions";
+"panel.list.didYouMean" = "No “%@” — did you mean";
+"panel.list.recent" = "Recent";
+"panel.list.searchOnline" = "Search “%@” online";
+
+/* Footer */
+"footer.close" = "Close";
+"footer.download" = "Download";
+"footer.searchOnline" = "Search online";
+"footer.lookUp" = "Look up";
+"footer.select" = "Select";
+"footer.openSource" = "Open %@";
+"footer.openPage" = "Open page";
+"footer.unavailable" = "(unavailable)";
+
+/* Entry renderer */
+"entry.notFound" = "not found";
+"entry.didYouMean" = "Did you mean";
+"entry.hanVietReading" = "Hán-Việt · reading %@";
+"entry.lookUpWord" = "Look up %@";
+"entry.readOnWikipedia" = "Read on Wikipedia";
+"entry.empty.title" = "Type a word to look it up";
+"entry.empty.detail" = "Or select text anywhere and press the shortcut, or use Services › Look Up in Lookup.";
+
+/* Setup */
+"setup.title" = "Download the dictionaries";
+"setup.detail" = "Anh-Việt and Việt-Anh (~10 MB) are downloaded once and indexed on this Mac (~95 MB). Japanese–English uses macOS’s built-in Dictionary. After that, lookups work offline.";
+"setup.download" = "Download";
+"setup.tryAgain" = "Try Again";
+"setup.starting" = "Starting…";
+"setup.downloadingDictionary" = "Downloading %@…";
+"setup.downloadingHanVietReadings" = "Downloading Hán-Việt readings…";
+"setup.buildingIndex" = "Building the index…";
+
+/* Settings */
+"settings.windowTitle" = "Settings";
+"settings.shortcut" = "Shortcut";
+"settings.shortcut.taken" = "%@ is taken by another app. Choose another.";
+"settings.shortcut.type" = "Type…";
+"settings.shortcut.record" = "Record";
+"settings.openAtLogin" = "Open at login";
+"settings.loginApproval" = "Waiting for your approval in System Settings › Login Items.";
+"settings.openLoginItems" = "Open Login Items…";
+"settings.general.footer" = "Select a word in any app and press the shortcut. Press it again, or Esc, to close.";
+
+"settings.selectedText.header" = "Selected Text";
+"settings.selectedText.trusted" = "Lookup can read the text you select in other apps.";
+"settings.selectedText.untrusted" = "Allow Accessibility access so the shortcut can read the text you have selected.";
+"settings.selectedText.untrustedFootnote" = "Without it, the shortcut opens an empty search, and the Services menu (Look Up in Lookup) still works in most apps.";
+"settings.selectedText.openPrivacy" = "Open Privacy & Security…";
+"settings.selectedText.copyFallback" = "Copy the selection when an app does not share it";
+"settings.selectedText.copyFallbackFootnote" = "Browsers and Electron apps often hide their selection. Lookup then presses ⌘C for you and puts your clipboard back afterwards.";
+
+"settings.online.header" = "Online";
+"settings.online.wikipedia" = "Wikipedia summary";
+"settings.online.hanViet" = "Hán-Việt from hvdic.thivien.net";
+"settings.online.footer" = "The offline dictionaries always come first. With these on, your lookups are also sent to English Wikipedia and hvdic.thivien.net.";
+
+"settings.dictionaries.header" = "Dictionaries";
+"settings.dictionaries.japanese" = "Japanese–English";
+"settings.dictionaries.openDictionary" = "Open Dictionary…";
+"settings.dictionaries.japaneseFootnote" = "Enable “Japanese - English” in Dictionary.app Settings to look up Japanese.";
+"settings.dictionaries.index" = "Index";
+"settings.dictionaries.entries.one" = "%@ entry";
+"settings.dictionaries.entries.other" = "%@ entries";
+"settings.dictionaries.notDownloaded" = "Not downloaded yet";
+"settings.dictionaries.showInFinder" = "Show in Finder";
+"settings.dictionaries.rebuildIndex" = "Rebuild Index";
+"settings.dictionaries.history" = "History";
+"settings.dictionaries.words.one" = "%@ word";
+"settings.dictionaries.words.other" = "%@ words";
+"settings.dictionaries.clear" = "Clear";
+
+/* Errors */
+"error.corrupt" = "Corrupt data: %@";
+"error.missingData" = "Missing dictionary data: %@";
+"error.database" = "Database error: %@";
+"error.download" = "Download failed: %@";

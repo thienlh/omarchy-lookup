@@ -101,7 +101,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     @objc func showSettings(_ sender: Any?) {
         if settingsWindow == nil {
             let window = NSWindow(contentViewController: NSHostingController(rootView: SettingsView(model: settings)))
-            window.title = "Cài đặt / Settings"
+            window.title = L("settings.windowTitle", "Settings")
             window.styleMask = [.titled, .closable]
             window.isReleasedWhenClosed = false
             window.delegate = self
@@ -119,11 +119,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     @objc func showAbout(_ sender: Any?) {
         let credits = NSAttributedString(
-            string: """
-                Anh-Việt and Việt-Anh from the Open Vietnamese Dictionary Project; \
-                Anh-Nhật is EJ-GENE95. Both are downloaded on first run, not bundled. \
+            string: L("about.credits", """
+                Anh-Việt and Việt-Anh from the Open Vietnamese Dictionary Project (downloaded on first run, not bundled). \
+                Japanese–English uses macOS’s built-in Dictionary. \
                 Online sections come from English Wikipedia (CC BY-SA 4.0) and hvdic.thivien.net.
-                """,
+                """),
             attributes: [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.secondaryLabelColor])
         NSApp.activate()
         NSApp.orderFrontStandardAboutPanel(options: [.credits: credits])
@@ -133,13 +133,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     private func statusMenu() -> NSMenu {
         let menu = NSMenu()
-        let look = menu.addItem(withTitle: "Look Up…", action: #selector(showLookup(_:)), keyEquivalent: "")
+        let look = menu.addItem(withTitle: L("menu.lookUp", "Look Up…"), action: #selector(showLookup(_:)), keyEquivalent: "")
         look.tag = 1
         menu.addItem(.separator())
-        menu.addItem(withTitle: "Settings…", action: #selector(showSettings(_:)), keyEquivalent: ",")
-        menu.addItem(withTitle: "About Lookup", action: #selector(showAbout(_:)), keyEquivalent: "")
+        menu.addItem(withTitle: L("menu.settings", "Settings…"), action: #selector(showSettings(_:)), keyEquivalent: ",")
+        menu.addItem(withTitle: L("menu.about", "About Lookup"), action: #selector(showAbout(_:)), keyEquivalent: "")
         menu.addItem(.separator())
-        menu.addItem(withTitle: "Quit Lookup", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        menu.addItem(withTitle: L("menu.quit", "Quit Lookup"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         for item in menu.items where item.action != #selector(NSApplication.terminate(_:)) { item.target = self }
         return menu
     }
@@ -163,27 +163,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             return item
         }
         submenu("Lookup", [
-            item("About Lookup", #selector(showAbout(_:)), ""),
+            item(L("menu.about", "About Lookup"), #selector(showAbout(_:)), ""),
             .separator(),
-            item("Settings…", #selector(showSettings(_:)), ","),
+            item(L("menu.settings", "Settings…"), #selector(showSettings(_:)), ","),
             .separator(),
-            item("Quit Lookup", #selector(NSApplication.terminate(_:)), "q"),
+            item(L("menu.quit", "Quit Lookup"), #selector(NSApplication.terminate(_:)), "q"),
         ])
-        submenu("Edit", [
-            item("Undo", Selector(("undo:")), "z"),
-            item("Redo", Selector(("redo:")), "z", [.command, .shift]),
+        submenu(L("menu.edit", "Edit"), [
+            item(L("menu.undo", "Undo"), Selector(("undo:")), "z"),
+            item(L("menu.redo", "Redo"), Selector(("redo:")), "z", [.command, .shift]),
             .separator(),
-            item("Cut", #selector(NSText.cut(_:)), "x"),
-            item("Copy", #selector(NSText.copy(_:)), "c"),
-            item("Paste", #selector(NSText.paste(_:)), "v"),
-            item("Select All", #selector(NSText.selectAll(_:)), "a"),
+            item(L("menu.cut", "Cut"), #selector(NSText.cut(_:)), "x"),
+            item(L("menu.copy", "Copy"), #selector(NSText.copy(_:)), "c"),
+            item(L("menu.paste", "Paste"), #selector(NSText.paste(_:)), "v"),
+            item(L("menu.selectAll", "Select All"), #selector(NSText.selectAll(_:)), "a"),
             .separator(),
-            item("Find…", #selector(NSResponder.performTextFinderAction(_:)), "f",
+            item(L("menu.find", "Find…"), #selector(NSResponder.performTextFinderAction(_:)), "f",
                  tag: NSTextFinder.Action.showFindInterface.rawValue),
-            item("Find Next", #selector(NSResponder.performTextFinderAction(_:)), "g",
+            item(L("menu.findNext", "Find Next"), #selector(NSResponder.performTextFinderAction(_:)), "g",
                  tag: NSTextFinder.Action.nextMatch.rawValue),
         ])
-        submenu("Window", [item("Close", #selector(NSWindow.performClose(_:)), "w")])
+        submenu(L("menu.window", "Window"), [item(L("menu.close", "Close"), #selector(NSWindow.performClose(_:)), "w")])
         return main
     }
 }

@@ -270,11 +270,12 @@ final class LookupController: NSObject, NSTextFieldDelegate, NSTextViewDelegate,
         icon.contentTintColor = .secondaryLabelColor
 
         field.delegate = self
-        field.placeholderString = "Tra từ / Look up"
-        field.setAccessibilityLabel("Tra từ / Look up")
+        field.placeholderString = L("panel.search.placeholder", "Look up")
+        field.setAccessibilityLabel(L("panel.search.placeholder", "Look up"))
         field.setContentHuggingPriority(.defaultLow, for: .horizontal)
 
-        clearButton.image = NSImage(systemSymbolName: "xmark.circle.fill", accessibilityDescription: "Xoá / Clear")
+        clearButton.image = NSImage(systemSymbolName: "xmark.circle.fill",
+                                    accessibilityDescription: L("panel.search.clear", "Clear"))
         clearButton.symbolConfiguration = .init(pointSize: 14, weight: .regular)
         clearButton.isBordered = false
         clearButton.contentTintColor = .tertiaryLabelColor
@@ -285,7 +286,7 @@ final class LookupController: NSObject, NSTextFieldDelegate, NSTextViewDelegate,
         spinner.style = .spinning
         spinner.controlSize = .small
         spinner.isDisplayedWhenStopped = false
-        spinner.toolTip = "Đang hỏi trực tuyến / Asking online sources…"
+        spinner.toolTip = L("panel.online.loading", "Asking online sources…")
 
         let row = NSStackView(views: [icon, field, spinner, clearButton])
         row.orientation = .horizontal
@@ -323,7 +324,8 @@ final class LookupController: NSObject, NSTextFieldDelegate, NSTextViewDelegate,
 
     func show(query: String? = nil) {
         let last = engine.history.read().last
-        field.placeholderString = last.map { "Tra từ / Look up — \($0)" } ?? "Tra từ / Look up"
+        field.placeholderString = last.map { L("panel.search.placeholderWithLast", "Look up — %@", $0) }
+            ?? L("panel.search.placeholder", "Look up")
         if !engine.hasIndex {
             if let query { field.stringValue = cleanQuery(query) }
             showSetup()
@@ -412,7 +414,7 @@ final class LookupController: NSObject, NSTextFieldDelegate, NSTextViewDelegate,
         do {
             found = try engine.search(q)
         } catch {
-            showEntry(renderer.message("Không đọc được chỉ mục / Could not read the index", error.localizedDescription))
+            showEntry(renderer.message(L("panel.error.readIndex", "Could not read the index"), error.localizedDescription))
             return
         }
         let changed = found.query != result?.query
@@ -479,7 +481,8 @@ final class LookupController: NSObject, NSTextFieldDelegate, NSTextViewDelegate,
         }
         if !result.suggestions.isEmpty {
             let details = engine.dictionaries(for: result.suggestions)
-            rows.append(.header(pending ? "Gợi ý / Suggestions" : "Không có “\(result.query)” — gợi ý / Did you mean"))
+            rows.append(.header(pending ? L("panel.list.suggestions", "Suggestions")
+                                : L("panel.list.didYouMean", "No “%@” — did you mean", result.query)))
             rows += result.suggestions.map {
                 .word($0, query: result.query, detail: details[$0]?.joined(separator: " · ") ?? "", recent: false)
             }
@@ -523,7 +526,7 @@ final class LookupController: NSObject, NSTextFieldDelegate, NSTextViewDelegate,
             return
         }
         let details = engine.dictionaries(for: words)
-        showList([.header("Gần đây / Recent")] + words.map {
+        showList([.header(L("panel.list.recent", "Recent"))] + words.map {
             .word($0, query: "", detail: details[$0]?.joined(separator: " · ") ?? "", recent: true)
         })
     }
@@ -563,22 +566,23 @@ final class LookupController: NSObject, NSTextFieldDelegate, NSTextViewDelegate,
     }
 
     private func updateFooter() {
-        let close = Footer.Hint(label: "Đóng / Close", keys: "esc")
+        let close = Footer.Hint(label: L("footer.close", "Close"), keys: "esc")
         switch mode {
         case .setup:
-            footer.hints = [Footer.Hint(label: "Tải về / Download", keys: "↩", available: setupTask == nil), close]
+            footer.hints = [Footer.Hint(label: L("footer.download", "Download"), keys: "↩", available: setupTask == nil), close]
         case .list:
             let open: Footer.Hint = switch list.selectedRow {
-            case .searchOnline: Footer.Hint(label: "Tìm trực tuyến / Search online", keys: "↩")
-            case .word: Footer.Hint(label: "Tra / Look up", keys: "↩")
-            default: Footer.Hint(label: "Tra / Look up", keys: "↩", available: false)
+            case .searchOnline: Footer.Hint(label: L("footer.searchOnline", "Search online"), keys: "↩")
+            case .word: Footer.Hint(label: L("footer.lookUp", "Look up"), keys: "↩")
+            default: Footer.Hint(label: L("footer.lookUp", "Look up"), keys: "↩", available: false)
             }
-            footer.hints = [Footer.Hint(label: "Chọn / Select", keys: "↑↓"), open, close]
+            footer.hints = [Footer.Hint(label: L("footer.select", "Select"), keys: "↑↓"), open, close]
         case .entry:
             let source = article != nil ? "Wikipedia" : (hanViet != nil ? "hvdic" : nil)
             footer.hints = [
-                Footer.Hint(label: source.map { "Mở \($0) / Open \($0)" } ?? "Mở trang / Open page", keys: "⌘↩",
-                            available: source != nil),
+                Footer.Hint(label: source.map { L("footer.openSource", "Open %@", $0) }
+                                ?? L("footer.openPage", "Open page"),
+                            keys: "⌘↩", available: source != nil),
                 close,
             ]
         }
@@ -594,7 +598,7 @@ final class LookupController: NSObject, NSTextFieldDelegate, NSTextViewDelegate,
 
     private func runSetup() {
         guard setupTask == nil else { return }
-        setupView.state = .running("Đang bắt đầu / Starting…", 0)
+        setupView.state = .running(L("setup.starting", "Starting…"), 0)
         let setup = Setup(paths: engine.paths)
         setupTask = Task { [weak self] in
             do {
@@ -707,17 +711,14 @@ final class SetupView: NSView {
     var onStart: (() -> Void)?
     var state: State = .idle { didSet { update() } }
 
-    private let title = NSTextField(labelWithString: "Tải từ điển / Download the dictionaries")
-    private let detail = NSTextField(wrappingLabelWithString: """
-        Anh-Việt và Việt-Anh (~10 MB) được tải một lần và lập chỉ mục trên máy này (~95 MB). \
-        Anh-Nhật / Nhật-Anh dùng từ điển có sẵn của macOS. Sau đó tra từ hoàn toàn offline.
-
+    private let title = NSTextField(labelWithString: L("setup.title", "Download the dictionaries"))
+    private let detail = NSTextField(wrappingLabelWithString: L("setup.detail", """
         Anh-Việt and Việt-Anh (~10 MB) are downloaded once and indexed on this Mac (~95 MB). \
         Japanese–English uses macOS’s built-in Dictionary. After that, lookups work offline.
-        """)
+        """))
     private let progress = NSProgressIndicator()
     private let status = NSTextField(labelWithString: "")
-    private let button = NSButton(title: "Tải về / Download", target: nil, action: nil)
+    private let button = NSButton(title: L("setup.download", "Download"), target: nil, action: nil)
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -775,7 +776,7 @@ final class SetupView: NSView {
             progress.isHidden = true
             status.stringValue = ""
             button.isHidden = false
-            button.title = "Tải về / Download"
+            button.title = L("setup.download", "Download")
         case .running(let message, let fraction):
             progress.isHidden = false
             progress.doubleValue = fraction
@@ -787,7 +788,7 @@ final class SetupView: NSView {
             status.stringValue = message
             status.textColor = .systemRed
             button.isHidden = false
-            button.title = "Thử lại / Try Again"
+            button.title = L("setup.tryAgain", "Try Again")
         }
     }
 }
