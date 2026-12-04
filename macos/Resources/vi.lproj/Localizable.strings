@@ -1,0 +1,105 @@
+/* Menus */
+"menu.lookUp" = "Tra từ…";
+"menu.settings" = "Cài đặt…";
+"menu.about" = "Giới thiệu Lookup";
+"menu.quit" = "Thoát Lookup";
+"menu.edit" = "Sửa";
+"menu.undo" = "Hoàn tác";
+"menu.redo" = "Làm lại";
+"menu.cut" = "Cắt";
+"menu.copy" = "Sao chép";
+"menu.paste" = "Dán";
+"menu.selectAll" = "Chọn tất cả";
+"menu.find" = "Tìm…";
+"menu.findNext" = "Tìm tiếp";
+"menu.window" = "Cửa sổ";
+"menu.close" = "Đóng";
+
+/* About */
+"about.credits" = "Anh-Việt và Việt-Anh từ Dự án Từ điển Tiếng Việt Mở (tải về ở lần chạy đầu, không đóng gói sẵn). Anh-Nhật / Nhật-Anh dùng từ điển có sẵn của macOS. Mục trực tuyến lấy từ Wikipedia tiếng Anh (CC BY-SA 4.0) và hvdic.thivien.net.";
+
+/* Panel */
+"panel.search.placeholder" = "Tra từ";
+"panel.search.placeholderWithLast" = "Tra từ — %@";
+"panel.search.clear" = "Xoá";
+"panel.online.loading" = "Đang hỏi trực tuyến…";
+"panel.error.readIndex" = "Không đọc được chỉ mục";
+"panel.list.accessibilityLabel" = "Kết quả";
+"panel.list.suggestions" = "Gợi ý";
+"panel.list.didYouMean" = "Không có “%@” — gợi ý";
+"panel.list.recent" = "Gần đây";
+"panel.list.searchOnline" = "Tìm “%@” trực tuyến";
+
+/* Footer */
+"footer.close" = "Đóng";
+"footer.download" = "Tải về";
+"footer.searchOnline" = "Tìm trực tuyến";
+"footer.lookUp" = "Tra";
+"footer.select" = "Chọn";
+"footer.openSource" = "Mở %@";
+"footer.openPage" = "Mở trang";
+"footer.unavailable" = "(không dùng được)";
+
+/* Entry renderer */
+"entry.notFound" = "không tìm thấy";
+"entry.didYouMean" = "Có phải bạn tìm";
+"entry.hanVietReading" = "Hán-Việt · âm %@";
+"entry.lookUpWord" = "Tra %@";
+"entry.readOnWikipedia" = "Đọc trên Wikipedia";
+"entry.empty.title" = "Gõ một từ để tra";
+"entry.empty.detail" = "Hoặc chọn chữ ở bất cứ đâu rồi bấm phím tắt, hay dùng Dịch vụ › Tra trong Lookup.";
+
+/* Setup */
+"setup.title" = "Tải từ điển";
+"setup.detail" = "Anh-Việt và Việt-Anh (~10 MB) được tải một lần và lập chỉ mục trên máy này (~95 MB). Anh-Nhật / Nhật-Anh dùng từ điển có sẵn của macOS. Sau đó tra từ hoàn toàn offline.";
+"setup.download" = "Tải về";
+"setup.tryAgain" = "Thử lại";
+"setup.starting" = "Đang bắt đầu…";
+"setup.downloadingDictionary" = "Đang tải %@…";
+"setup.downloadingHanVietReadings" = "Đang tải âm Hán-Việt…";
+"setup.buildingIndex" = "Đang lập chỉ mục…";
+
+/* Settings */
+"settings.windowTitle" = "Cài đặt";
+"settings.shortcut" = "Phím tắt";
+"settings.shortcut.taken" = "%@ đang được ứng dụng khác dùng. Chọn tổ hợp khác.";
+"settings.shortcut.type" = "Gõ phím…";
+"settings.shortcut.record" = "Ghi";
+"settings.openAtLogin" = "Mở khi đăng nhập";
+"settings.loginApproval" = "Cần cho phép trong Cài đặt hệ thống › Mục đăng nhập.";
+"settings.openLoginItems" = "Mở Mục đăng nhập…";
+"settings.general.footer" = "Chọn một từ ở bất kỳ ứng dụng nào rồi bấm phím tắt. Bấm lại, hoặc Esc, để đóng.";
+
+"settings.selectedText.header" = "Chữ đang chọn";
+"settings.selectedText.trusted" = "Lookup đọc được chữ bạn chọn ở ứng dụng khác.";
+"settings.selectedText.untrusted" = "Cho phép Trợ năng để phím tắt đọc được chữ bạn đã chọn.";
+"settings.selectedText.untrustedFootnote" = "Nếu không, phím tắt mở ô tìm trống; menu Dịch vụ (Tra trong Lookup) vẫn dùng được ở hầu hết ứng dụng.";
+"settings.selectedText.openPrivacy" = "Mở Quyền riêng tư & Bảo mật…";
+"settings.selectedText.copyFallback" = "Sao chép khi ứng dụng không chia sẻ";
+"settings.selectedText.copyFallbackFootnote" = "Trình duyệt và ứng dụng Electron thường giấu chữ đang chọn. Khi đó Lookup bấm ⌘C giúp bạn rồi trả lại clipboard.";
+
+"settings.online.header" = "Trực tuyến";
+"settings.online.wikipedia" = "Tóm tắt Wikipedia";
+"settings.online.hanViet" = "Hán-Việt từ hvdic.thivien.net";
+"settings.online.footer" = "Từ điển offline luôn đứng trước. Khi bật, từ bạn tra cũng được gửi tới Wikipedia tiếng Anh và hvdic.thivien.net.";
+
+"settings.dictionaries.header" = "Từ điển";
+"settings.dictionaries.japanese" = "Anh-Nhật / Nhật-Anh";
+"settings.dictionaries.openDictionary" = "Mở Từ điển…";
+"settings.dictionaries.japaneseFootnote" = "Bật “Japanese - English” trong cài đặt của ứng dụng Từ điển (Dictionary.app) để tra tiếng Nhật.";
+"settings.dictionaries.index" = "Chỉ mục";
+"settings.dictionaries.entries.one" = "%@ mục";
+"settings.dictionaries.entries.other" = "%@ mục";
+"settings.dictionaries.notDownloaded" = "Chưa tải";
+"settings.dictionaries.showInFinder" = "Mở trong Finder";
+"settings.dictionaries.rebuildIndex" = "Lập lại chỉ mục";
+"settings.dictionaries.history" = "Lịch sử";
+"settings.dictionaries.words.one" = "%@ từ";
+"settings.dictionaries.words.other" = "%@ từ";
+"settings.dictionaries.clear" = "Xoá";
+
+/* Errors */
+"error.corrupt" = "Dữ liệu hỏng: %@";
+"error.missingData" = "Thiếu dữ liệu từ điển: %@";
+"error.database" = "Lỗi cơ sở dữ liệu: %@";
+"error.download" = "Không tải được: %@";

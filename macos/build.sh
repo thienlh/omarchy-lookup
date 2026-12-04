@@ -15,6 +15,7 @@ rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$bin/Lookup" "$app/Contents/MacOS/Lookup"
 cp Info.plist "$app/Contents/Info.plist"
+cp -R Resources/*.lproj "$app/Contents/Resources/"
 
 if [[ ! -f build/AppIcon.icns || scripts/make-icon.swift -nt build/AppIcon.icns ]]; then
   rm -rf build/AppIcon.iconset

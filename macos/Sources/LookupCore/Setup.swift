@@ -26,17 +26,21 @@ public struct Setup: Sendable {
     public func run(progress: @escaping @Sendable (Step) -> Void) async throws {
         let count = DictionarySpec.all.count + 2
         for (i, dictionary) in DictionarySpec.all.enumerated() {
-            progress(Step(index: i, count: count, message: "Đang tải / Downloading \(dictionary.name)…"))
+            let format = NSLocalizedString("setup.downloadingDictionary", bundle: .main, value: "Downloading %@…", comment: "")
+            progress(Step(index: i, count: count, message: String(format: format, locale: .current, dictionary.name)))
             try await fetch(dictionary)
         }
         // Only gates the online Hán-Việt lookup of readings; Han characters
         // and the offline dictionaries work without it. Kept once fetched, so
         // rebuilding the index stays offline.
         if !FileManager.default.fileExists(atPath: paths.syllables.path) {
-            progress(Step(index: count - 2, count: count, message: "Đang tải âm Hán-Việt / Downloading Hán-Việt readings…"))
+            let message = NSLocalizedString("setup.downloadingHanVietReadings", bundle: .main,
+                                            value: "Downloading Hán-Việt readings…", comment: "")
+            progress(Step(index: count - 2, count: count, message: message))
             try? await fetchSyllables()
         }
-        progress(Step(index: count - 1, count: count, message: "Đang lập chỉ mục / Building the index…"))
+        let message = NSLocalizedString("setup.buildingIndex", bundle: .main, value: "Building the index…", comment: "")
+        progress(Step(index: count - 1, count: count, message: message))
         let paths = paths
         try await Task.detached(priority: .userInitiated) { try Index.build(paths: paths) }.value
     }

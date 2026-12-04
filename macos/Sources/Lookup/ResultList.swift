@@ -58,7 +58,7 @@ final class ResultList: NSObject, NSTableViewDataSource, NSTableViewDelegate {
         tableView.delegate = self
         tableView.target = self
         tableView.action = #selector(clicked)
-        tableView.setAccessibilityLabel("Kết quả / Results")
+        tableView.setAccessibilityLabel(L("panel.list.accessibilityLabel", "Results"))
 
         scrollView.documentView = tableView
         scrollView.drawsBackground = false
@@ -146,9 +146,15 @@ final class ResultList: NSObject, NSTableViewDataSource, NSTableViewDelegate {
             return RowCell(icon: nil, title: NSAttributedString(attributedString: label.attributedStringValue),
                            detail: nil, header: true)
         case .searchOnline(let query, let sources):
-            let title = NSMutableAttributedString(string: "Tìm “", attributes: Self.plain)
-            title.append(NSAttributedString(string: query, attributes: Self.matched))
-            title.append(NSAttributedString(string: "” trực tuyến / online", attributes: Self.plain))
+            let template = L("panel.list.searchOnline", "Search “%@” online")
+            let title = NSMutableAttributedString()
+            if let range = template.range(of: "%@") {
+                title.append(NSAttributedString(string: String(template[..<range.lowerBound]), attributes: Self.plain))
+                title.append(NSAttributedString(string: query, attributes: Self.matched))
+                title.append(NSAttributedString(string: String(template[range.upperBound...]), attributes: Self.plain))
+            } else {
+                title.append(NSAttributedString(string: template, attributes: Self.plain))
+            }
             return RowCell(icon: "globe", title: title, detail: sources, header: false)
         case .word(let word, let query, let detail, let recent):
             let title = NSMutableAttributedString(string: word, attributes: Self.plain)

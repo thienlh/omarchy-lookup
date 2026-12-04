@@ -57,7 +57,7 @@ final class Footer: NSView {
         row.alignment = .centerY
         row.setAccessibilityElement(true)
         row.setAccessibilityRole(.staticText)
-        row.setAccessibilityLabel(hint.label + " " + hint.keys + (hint.available ? "" : " (không dùng được / unavailable)"))
+        row.setAccessibilityLabel(hint.label + " " + hint.keys + (hint.available ? "" : " " + L("footer.unavailable", "(unavailable)")))
         return row
     }
 }

@@ -60,8 +60,7 @@ final class SettingsModel: ObservableObject {
             Shortcut.save(new)
         } else {
             _ = onShortcutChange(shortcut)
-            shortcutError = "\(new?.display ?? "") đang được ứng dụng khác dùng / is taken by another app. "
-                + "Chọn tổ hợp khác / Choose another."
+            shortcutError = L("settings.shortcut.taken", "%@ is taken by another app. Choose another.", new?.display ?? "")
             NSSound.beep()
         }
     }
@@ -77,7 +76,7 @@ final class SettingsModel: ObservableObject {
 
     func rebuild() {
         guard rebuilding == nil else { return }
-        rebuilding = "Đang bắt đầu / Starting…"
+        rebuilding = L("setup.starting", "Starting…")
         let setup = Setup(paths: engine.paths)
         Task {
             do {
@@ -100,7 +99,7 @@ final class SettingsModel: ObservableObject {
     }
 }
 
-/// Labels are Vietnamese / English, like every other user-facing string here.
+/// Localized via standard macOS `.lproj` resources (`en` and `vi`).
 struct SettingsView: View {
     @ObservedObject var model: SettingsModel
     @AppStorage("wikipedia") private var wikipedia = true
@@ -110,7 +109,7 @@ struct SettingsView: View {
     var body: some View {
         Form {
             Section {
-                LabeledContent("Phím tắt / Shortcut") {
+                LabeledContent(L("settings.shortcut", "Shortcut")) {
                     ShortcutRecorder(shortcut: model.shortcut, onChange: model.setShortcut, onRecording: model.onRecording)
                         .frame(width: 150, height: 24)
                 }
@@ -119,107 +118,114 @@ struct SettingsView: View {
                         .foregroundStyle(.orange)
                         .settingsFootnote()
                 }
-                Toggle("Mở khi đăng nhập / Open at login", isOn: Binding(
+                Toggle(L("settings.openAtLogin", "Open at login"), isOn: Binding(
                     get: { model.loginItem == .enabled || model.loginItem == .requiresApproval },
                     set: model.setLaunchAtLogin))
                 if model.loginItem == .requiresApproval {
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("Cần cho phép trong Cài đặt hệ thống › Mục đăng nhập.\n"
-                            + "Waiting for your approval in System Settings › Login Items.")
+                        Text(L("settings.loginApproval", "Waiting for your approval in System Settings › Login Items."))
                             .settingsFootnote()
-                        Button("Mở Mục đăng nhập / Open Login Items…") {
+                        Button(L("settings.openLoginItems", "Open Login Items…")) {
                             SMAppService.openSystemSettingsLoginItems()
                         }
                     }
                 }
             } footer: {
-                Text("Chọn một từ ở bất kỳ ứng dụng nào rồi bấm phím tắt. Bấm lại, hoặc Esc, để đóng.\n"
-                    + "Select a word in any app and press the shortcut. Press it again, or Esc, to close.")
+                Text(L("settings.general.footer",
+                       "Select a word in any app and press the shortcut. Press it again, or Esc, to close."))
                     .settingsFootnote()
             }
 
-            Section("Chữ đang chọn / Selected Text") {
+            Section(L("settings.selectedText.header", "Selected Text")) {
                 if model.trusted {
-                    Label("Lookup đọc được chữ bạn chọn ở ứng dụng khác.\n"
-                        + "Lookup can read the text you select in other apps.", systemImage: "checkmark.circle.fill")
+                    Label(L("settings.selectedText.trusted", "Lookup can read the text you select in other apps."),
+                          systemImage: "checkmark.circle.fill")
                         .foregroundStyle(.secondary)
                 } else {
                     VStack(alignment: .leading, spacing: 8) {
-                        Text("Cho phép Trợ năng để phím tắt đọc được chữ bạn đã chọn.\n"
-                            + "Allow Accessibility access so the shortcut can read the text you have selected.")
-                        Text("Nếu không, phím tắt mở ô tìm trống; menu Dịch vụ (Look Up in Lookup) vẫn dùng được.\n"
-                            + "Without it, the shortcut opens an empty search, and the Services menu (Look Up in Lookup) still works in most apps.")
+                        Text(L("settings.selectedText.untrusted",
+                               "Allow Accessibility access so the shortcut can read the text you have selected."))
+                        Text(L("settings.selectedText.untrustedFootnote",
+                               "Without it, the shortcut opens an empty search, and the Services menu (Look Up in Lookup) still works in most apps."))
                             .settingsFootnote()
-                        Button("Mở Quyền riêng tư / Open Privacy & Security…") {
+                        Button(L("settings.selectedText.openPrivacy", "Open Privacy & Security…")) {
                             Selection.requestTrust()
                             Selection.openPrivacySettings()
                         }
                     }
                 }
-                Toggle("Sao chép khi ứng dụng không chia sẻ / Copy the selection when an app does not share it",
+                Toggle(L("settings.selectedText.copyFallback", "Copy the selection when an app does not share it"),
                        isOn: $copyFallback)
-                Text("Trình duyệt và ứng dụng Electron thường giấu chữ đang chọn. Khi đó Lookup bấm ⌘C giúp bạn rồi trả lại clipboard.\n"
-                    + "Browsers and Electron apps often hide their selection. Lookup then presses ⌘C for you and puts your clipboard back afterwards.")
+                Text(L("settings.selectedText.copyFallbackFootnote",
+                       "Browsers and Electron apps often hide their selection. Lookup then presses ⌘C for you and puts your clipboard back afterwards."))
                     .settingsFootnote()
             }
 
             Section {
-                Toggle("Tóm tắt Wikipedia / Wikipedia summary", isOn: $wikipedia)
-                Toggle("Hán-Việt từ / from hvdic.thivien.net", isOn: $hanViet)
+                Toggle(L("settings.online.wikipedia", "Wikipedia summary"), isOn: $wikipedia)
+                Toggle(L("settings.online.hanViet", "Hán-Việt from hvdic.thivien.net"), isOn: $hanViet)
             } header: {
-                Text("Trực tuyến / Online")
+                Text(L("settings.online.header", "Online"))
             } footer: {
-                Text("Từ điển offline luôn đứng trước. Khi bật, từ bạn tra cũng được gửi tới Wikipedia tiếng Anh và hvdic.thivien.net.\n"
-                    + "The offline dictionaries always come first. With these on, your lookups are also sent to English Wikipedia and hvdic.thivien.net.")
+                Text(L("settings.online.footer",
+                       "The offline dictionaries always come first. With these on, your lookups are also sent to English Wikipedia and hvdic.thivien.net."))
                     .settingsFootnote()
             }
 
-            Section("Từ điển / Dictionaries") {
-                LabeledContent("Anh-Nhật / Nhật-Anh") {
+            Section(L("settings.dictionaries.header", "Dictionaries")) {
+                LabeledContent(L("settings.dictionaries.japanese", "Japanese–English")) {
                     if let name = model.japaneseDictionary {
                         Text(name).foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail)
                     } else {
-                        Button("Mở Từ điển / Open Dictionary…") {
+                        Button(L("settings.dictionaries.openDictionary", "Open Dictionary…")) {
                             NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/Dictionary.app"))
                         }
                     }
                 }
                 if model.japaneseDictionary == nil {
-                    Text("Bật “Japanese - English” trong cài đặt của ứng dụng Từ điển (Dictionary.app) để tra tiếng Nhật.\n"
-                        + "Enable “Japanese - English” in Dictionary.app Settings to look up Japanese.")
+                    Text(L("settings.dictionaries.japaneseFootnote",
+                           "Enable “Japanese - English” in Dictionary.app Settings to look up Japanese."))
                         .settingsFootnote()
                 }
-                LabeledContent("Chỉ mục / Index") {
+                LabeledContent(L("settings.dictionaries.index", "Index")) {
                     if let rebuilding = model.rebuilding {
                         HStack(spacing: 6) {
                             ProgressView().controlSize(.small)
                             Text(rebuilding).lineLimit(1)
                         }
                     } else if let entries = model.entries {
-                        Text("\(entries.formatted()) mục / entries")
+                        Text(entries == 1
+                             ? L("settings.dictionaries.entries.one", "%@ entry", entries.formatted())
+                             : L("settings.dictionaries.entries.other", "%@ entries", entries.formatted()))
                     } else {
-                        Text("Chưa tải / Not downloaded yet")
+                        Text(L("settings.dictionaries.notDownloaded", "Not downloaded yet"))
                     }
                 }
                 HStack {
-                    Button("Mở trong Finder / Show in Finder") {
+                    Button(L("settings.dictionaries.showInFinder", "Show in Finder")) {
                         NSWorkspace.shared.activateFileViewerSelecting([model.engine.paths.appDir])
                     }
                     Spacer()
-                    Button(model.entries == nil ? "Tải về / Download" : "Lập lại chỉ mục / Rebuild Index", action: model.rebuild)
+                    Button(model.entries == nil
+                           ? L("setup.download", "Download")
+                           : L("settings.dictionaries.rebuildIndex", "Rebuild Index"),
+                           action: model.rebuild)
                         .disabled(model.rebuilding != nil)
                 }
-                LabeledContent("Lịch sử / History") {
+                LabeledContent(L("settings.dictionaries.history", "History")) {
                     HStack {
-                        Text("\(model.historyCount) từ / words").foregroundStyle(.secondary)
-                        Button("Xoá / Clear", action: model.clearHistory)
+                        Text(model.historyCount == 1
+                             ? L("settings.dictionaries.words.one", "%@ word", model.historyCount.formatted())
+                             : L("settings.dictionaries.words.other", "%@ words", model.historyCount.formatted()))
+                            .foregroundStyle(.secondary)
+                        Button(L("settings.dictionaries.clear", "Clear"), action: model.clearHistory)
                             .disabled(model.historyCount == 0)
                     }
                 }
             }
         }
         .formStyle(.grouped)
-        .frame(width: 560)
+        .frame(width: 500)
         .fixedSize(horizontal: false, vertical: true)
     }
 }
@@ -279,7 +285,8 @@ final class RecorderButton: NSButton {
     }
 
     private func updateTitle() {
-        title = recording ? "Gõ phím / Type…" : (shortcut?.display ?? "Ghi / Record")
+        title = recording ? L("settings.shortcut.type", "Type…")
+            : (shortcut?.display ?? L("settings.shortcut.record", "Record"))
     }
 
     override func keyDown(with event: NSEvent) {
