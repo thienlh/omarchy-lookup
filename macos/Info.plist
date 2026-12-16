@@ -76,5 +76,7 @@
 	</array>
 	<key>NSAccessibilityUsageDescription</key>
 	<string>Lookup reads the text you have selected so the keyboard shortcut can look it up.</string>
+	<key>NSScreenCaptureUsageDescription</key>
+	<string>Lookup captures the screen locally so you can select words in videos or images with Live Text.</string>
 </dict>
 </plist>

@@ -14,6 +14,10 @@ struct Shortcut: Codable, Equatable {
     static let standard = Shortcut(
         keyCode: UInt32(kVK_ANSI_D), modifiers: NSEvent.ModifierFlags([.control, .option, .command]).rawValue, key: "D")
 
+    /// ⌃⌥⌘L: freezes the screen with Apple Live Text to select any word on screen.
+    static let standardLiveText = Shortcut(
+        keyCode: UInt32(kVK_ANSI_L), modifiers: NSEvent.ModifierFlags([.control, .option, .command]).rawValue, key: "L")
+
     var flags: NSEvent.ModifierFlags { NSEvent.ModifierFlags(rawValue: modifiers) }
 
     var carbonModifiers: UInt32 {
@@ -61,23 +65,31 @@ struct Shortcut: Codable, Equatable {
         self.init(keyCode: UInt32(code), modifiers: flags.rawValue, key: label)
     }
 
-    static func load() -> Shortcut? {
+    static func load(key: String = "shortcut", disabledKey: String = "shortcutDisabled", default fallback: Shortcut = .standard) -> Shortcut? {
         let defaults = UserDefaults.standard
-        guard let data = defaults.data(forKey: "shortcut") else {
-            return defaults.bool(forKey: "shortcutDisabled") ? nil : .standard
+        guard let data = defaults.data(forKey: key) else {
+            return defaults.bool(forKey: disabledKey) ? nil : fallback
         }
         return try? JSONDecoder().decode(Shortcut.self, from: data)
     }
 
-    static func save(_ shortcut: Shortcut?) {
+    static func save(_ shortcut: Shortcut?, key: String = "shortcut", disabledKey: String = "shortcutDisabled") {
         let defaults = UserDefaults.standard
         if let shortcut, let data = try? JSONEncoder().encode(shortcut) {
-            defaults.set(data, forKey: "shortcut")
-            defaults.set(false, forKey: "shortcutDisabled")
+            defaults.set(data, forKey: key)
+            defaults.set(false, forKey: disabledKey)
         } else {
-            defaults.removeObject(forKey: "shortcut")
-            defaults.set(true, forKey: "shortcutDisabled")
+            defaults.removeObject(forKey: key)
+            defaults.set(true, forKey: disabledKey)
         }
+    }
+
+    static func loadLiveText() -> Shortcut? {
+        load(key: "liveTextShortcut", disabledKey: "liveTextShortcutDisabled", default: .standardLiveText)
+    }
+
+    static func saveLiveText(_ shortcut: Shortcut?) {
+        save(shortcut, key: "liveTextShortcut", disabledKey: "liveTextShortcutDisabled")
     }
 }
 
@@ -85,27 +97,44 @@ struct Shortcut: Codable, Equatable {
 /// Accessibility permission and works while another app is frontmost.
 final class HotKey {
     private static var handler: EventHandlerRef?
-    private static var action: (() -> Void)?
+    private static var nextID: UInt32 = 1
+    private static var actions: [UInt32: () -> Void] = [:]
+    private let id: UInt32
     private var ref: EventHotKeyRef?
 
     init?(_ shortcut: Shortcut, action: @escaping () -> Void) {
-        HotKey.action = action
+        let id = HotKey.nextID
+        HotKey.nextID += 1
+        self.id = id
         HotKey.installHandler()
-        let id = EventHotKeyID(signature: OSType(0x4C4B_5550), id: 1)  // 'LKUP'
+        let hotKeyID = EventHotKeyID(signature: OSType(0x4C4B_5550), id: id)  // 'LKUP'
         let status = RegisterEventHotKey(
-            shortcut.keyCode, shortcut.carbonModifiers, id, GetApplicationEventTarget(), 0, &ref)
+            shortcut.keyCode, shortcut.carbonModifiers, hotKeyID, GetApplicationEventTarget(), 0, &ref)
         if status != noErr { return nil }
+        HotKey.actions[id] = action
     }
 
     deinit {
+        HotKey.actions.removeValue(forKey: id)
         if let ref { UnregisterEventHotKey(ref) }
     }
 
     private static func installHandler() {
         guard handler == nil else { return }
         var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
-        InstallEventHandler(GetApplicationEventTarget(), { _, _, _ in
-            DispatchQueue.main.async { HotKey.action?() }
+        InstallEventHandler(GetApplicationEventTarget(), { _, event, _ in
+            var hotKeyID = EventHotKeyID()
+            let status = GetEventParameter(
+                event,
+                EventParamName(kEventParamDirectObject),
+                EventParamType(typeEventHotKeyID),
+                nil,
+                MemoryLayout<EventHotKeyID>.size,
+                nil,
+                &hotKeyID)
+            guard status == noErr else { return noErr }
+            let id = hotKeyID.id
+            DispatchQueue.main.async { HotKey.actions[id]?() }
             return noErr
         }, 1, &spec, nil, &handler)
     }

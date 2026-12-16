@@ -50,6 +50,90 @@ final class TextTests: XCTestCase {
     func testHTMLUnescape() {
         XCTAssertEqual(htmlUnescape("xu&eacute; &amp; &#20013;&#x6587; &bogus; &"), "xué & 中文 &bogus; &")
     }
+
+    func testIsURL() {
+        for url in [
+            "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+            "http://example.com",
+            "  https://youtu.be/abc123 \n",
+            "www.youtube.com/watch?v=123",
+            "youtube.com/watch?v=dQw4w9WgXcQ",
+            "youtu.be/dQw4w9WgXcQ",
+            "file:///Users/test/a.txt",
+            "chrome://settings",
+            "mailto:user@example.com",
+            "about:blank",
+            "lookup:serendipity",
+        ] {
+            XCTAssertTrue(isURL(url), url)
+        }
+        for text in [
+            "",
+            "   ",
+            "serendipity",
+            "nghiên cứu",
+            "AC/DC",
+            "C++",
+            "Node.js",
+            "12:30",
+            "foo:bar",
+            "https://",
+            "www.",
+            "www..com",
+            "https://example.com extra words",
+        ] {
+            XCTAssertFalse(isURL(text), text)
+        }
+    }
+
+    func testIsYouTubeURL() {
+        for url in [
+            "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+            "https://youtu.be/dQw4w9WgXcQ",
+            "https://m.youtube.com/shorts/abc123",
+            "https://music.youtube.com/watch?v=abc",
+            "youtube.com/watch?v=dQw4w9WgXcQ",
+            "youtu.be/dQw4w9WgXcQ",
+            "www.youtube.com/live/xyz",
+        ] {
+            XCTAssertTrue(isYouTubeURL(url), url)
+        }
+        for text in [
+            "youtube",
+            "https://notyoutube.com/watch?v=1",
+            "https://example.com/?ref=youtube.com",
+            "https://en.wikipedia.org/wiki/YouTube",
+        ] {
+            XCTAssertFalse(isYouTubeURL(text), text)
+        }
+    }
+
+    func testIsYouTubeWindowTitle() {
+        for title in [
+            "YouTube",
+            "(3) YouTube",
+            "How CPUs Work - YouTube",
+            "How CPUs Work - YouTube - Google Chrome",
+            "How CPUs Work - YouTube — Mozilla Firefox",
+            "(12) Live Stream - YouTube – Arc",
+            "YouTube - Safari",
+            "(1) YouTube - Brave",
+        ] {
+            XCTAssertTrue(isYouTubeWindowTitle(title), title)
+        }
+        for title in [
+            "",
+            "YouTube - Wikipedia",
+            "YouTube - Wikipedia - Google Chrome",
+            "About YouTube - Wikipedia",
+            "Notes - YouTube - Google Docs",
+            "Notes - YouTube - Google Docs - Google Chrome",
+            "youtube-notes.md",
+            "My YouTube Channel",
+        ] {
+            XCTAssertFalse(isYouTubeWindowTitle(title), title)
+        }
+    }
 }
 
 final class BaseFormTests: XCTestCase {

@@ -23,6 +23,102 @@ public func cleanQuery(_ text: String) -> String {
     return String(chars.prefix(80))
 }
 
+/// True when the string is a URL (e.g. a page address copied from a browser
+/// when nothing is selected) rather than text to look up in a dictionary.
+public func isURL(_ text: String) -> Bool {
+    let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmed.isEmpty,
+          !trimmed.contains(where: { $0.isWhitespace })
+    else { return false }
+    let lowered = trimmed.lowercased()
+    if lowered.hasPrefix("www.") {
+        let rest = lowered.dropFirst(4)
+        return rest.contains(".") && !rest.hasPrefix(".")
+    }
+    if let colon = lowered.firstIndex(of: ":"), colon > lowered.startIndex {
+        let scheme = lowered[..<colon]
+        if let first = scheme.first, first.isASCII, first.isLetter,
+           scheme.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "+" || $0 == "-" || $0 == ".") })
+        {
+            let after = lowered[lowered.index(after: colon)...]
+            if after.hasPrefix("//") {
+                return after.count > 2
+            }
+            if urlSchemesWithoutSlashes.contains(String(scheme)) && !after.isEmpty {
+                return true
+            }
+        }
+    }
+    // Scheme-less URLs with a path (e.g. "youtube.com/watch?v=..." or "youtu.be/abc").
+    if let slash = lowered.firstIndex(of: "/"), slash > lowered.startIndex {
+        let host = lowered[..<slash]
+        let labels = host.split(separator: ".", omittingEmptySubsequences: false)
+        if labels.count >= 2,
+           let tld = labels.last, tld.count >= 2, tld.allSatisfy({ $0.isASCII && $0.isLetter }),
+           labels.allSatisfy({ !$0.isEmpty && $0.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "-") } })
+        {
+            return true
+        }
+    }
+    return false
+}
+
+private let urlSchemesWithoutSlashes: Set<String> = [
+    "mailto", "tel", "about", "data", "javascript", "file", "lookup",
+]
+
+/// True when the string is a YouTube URL (full or scheme-less).
+public func isYouTubeURL(_ text: String) -> Bool {
+    guard isURL(text) else { return false }
+    let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    let candidate = trimmed.contains("://") ? trimmed : "https://\(trimmed)"
+    guard let host = URL(string: candidate)?.host?.lowercased() else { return false }
+    return host == "youtube.com" || host.hasSuffix(".youtube.com")
+        || host == "youtu.be"
+        || host == "youtube-nocookie.com" || host.hasSuffix(".youtube-nocookie.com")
+}
+
+/// True when a browser window title belongs to a YouTube page (e.g.
+/// "Video Title - YouTube", "Video Title - YouTube - Google Chrome", or "(2) YouTube").
+/// Rejects unrelated titles where "YouTube" appears mid-title (e.g.
+/// "Notes - YouTube - Google Docs" or "YouTube - Wikipedia").
+public func isYouTubeWindowTitle(_ title: String) -> Bool {
+    let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmed.isEmpty else { return false }
+    let segments = splitTitleSegments(trimmed).map { $0.lowercased() }
+    guard !segments.isEmpty else { return false }
+    if segments.count == 1 {
+        return stripNotificationBadge(segments[0]) == "youtube"
+    }
+    if segments.last == "youtube" {
+        return true
+    }
+    let lastWords = segments.last!.split(whereSeparator: { !$0.isLetter }).map(String.init)
+    guard lastWords.contains(where: { browserWindowNames.contains($0) }) else { return false }
+    let pageSegment = segments[segments.count - 2]
+    let normalized = segments.count == 2 ? stripNotificationBadge(pageSegment) : pageSegment
+    return normalized == "youtube"
+}
+
+private func splitTitleSegments(_ title: String) -> [String] {
+    var parts = [title]
+    for separator in [" - ", " — ", " – ", " | "] {
+        parts = parts.flatMap { $0.components(separatedBy: separator) }
+    }
+    return parts.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+}
+
+private func stripNotificationBadge(_ s: String) -> String {
+    guard s.hasPrefix("("), let close = s.firstIndex(of: ")") else { return s }
+    let inner = s[s.index(after: s.startIndex)..<close]
+    guard !inner.isEmpty, inner.allSatisfy({ $0.isASCII && ($0.isNumber || $0 == "+") }) else { return s }
+    return s[s.index(after: close)...].trimmingCharacters(in: .whitespaces)
+}
+
+private let browserWindowNames: Set<String> = [
+    "chrome", "safari", "firefox", "arc", "dia", "brave", "edge", "vivaldi", "opera", "orion", "zen", "helium",
+]
+
 /// Drop control and format characters from remote text, keeping newlines and
 /// tabs. Remote text is shown and copied; it should never carry escapes.
 public func stripControl(_ text: String) -> String {

@@ -1,5 +1,6 @@
 /* Menus */
 "menu.lookUp" = "Tra từ…";
+"menu.lookUpOnScreen" = "Tra chữ trên màn hình…";
 "menu.settings" = "Cài đặt…";
 "menu.about" = "Giới thiệu Lookup";
 "menu.quit" = "Thoát Lookup";
@@ -62,6 +63,7 @@
 /* Settings */
 "settings.windowTitle" = "Cài đặt";
 "settings.shortcut" = "Phím tắt";
+"settings.liveTextShortcut" = "Tra chữ trên màn hình";
 "settings.shortcut.taken" = "%@ đang được ứng dụng khác dùng. Chọn tổ hợp khác.";
 "settings.shortcut.type" = "Gõ phím…";
 "settings.shortcut.record" = "Ghi";
@@ -77,6 +79,18 @@
 "settings.selectedText.openPrivacy" = "Mở Quyền riêng tư & Bảo mật…";
 "settings.selectedText.copyFallback" = "Sao chép khi ứng dụng không chia sẻ";
 "settings.selectedText.copyFallbackFootnote" = "Trình duyệt và ứng dụng Electron thường giấu chữ đang chọn. Khi đó Lookup bấm ⌘C giúp bạn rồi trả lại clipboard.";
+
+"settings.liveText.header" = "Live Text trên màn hình";
+"settings.liveText.granted" = "Lookup có thể chụp màn hình để dùng Live Text.";
+"settings.liveText.ungranted" = "Cho phép Ghi màn hình để đóng băng màn hình và tra từ trong video hoặc hình ảnh bằng Live Text.";
+"settings.liveText.ungrantedFootnote" = "Ảnh chụp chỉ xử lý ngay trên máy và bị xoá ngay khi đóng lớp phủ.";
+"settings.liveText.openPrivacy" = "Mở Quyền riêng tư & Bảo mật…";
+
+/* Live Text */
+"liveText.scanning" = "Đang quét màn hình…";
+"liveText.hint" = "Nhấp vào từ hoặc kéo để chọn";
+"liveText.noText" = "Không tìm thấy chữ trên màn hình";
+"liveText.menu.lookUp" = "Tra trong Lookup";
 
 "settings.online.header" = "Trực tuyến";
 "settings.online.wikipedia" = "Tóm tắt Wikipedia";
