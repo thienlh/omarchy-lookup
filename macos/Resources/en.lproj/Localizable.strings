@@ -1,5 +1,6 @@
 /* Menus */
 "menu.lookUp" = "Look Up…";
+"menu.lookUpOnScreen" = "Look Up on Screen…";
 "menu.settings" = "Settings…";
 "menu.about" = "About Lookup";
 "menu.quit" = "Quit Lookup";
@@ -62,6 +63,7 @@
 /* Settings */
 "settings.windowTitle" = "Settings";
 "settings.shortcut" = "Shortcut";
+"settings.liveTextShortcut" = "Look up on screen";
 "settings.shortcut.taken" = "%@ is taken by another app. Choose another.";
 "settings.shortcut.type" = "Type…";
 "settings.shortcut.record" = "Record";
@@ -77,6 +79,18 @@
 "settings.selectedText.openPrivacy" = "Open Privacy & Security…";
 "settings.selectedText.copyFallback" = "Copy the selection when an app does not share it";
 "settings.selectedText.copyFallbackFootnote" = "Browsers and Electron apps often hide their selection. Lookup then presses ⌘C for you and puts your clipboard back afterwards.";
+
+"settings.liveText.header" = "Screen Live Text";
+"settings.liveText.granted" = "Lookup can capture the screen for Live Text.";
+"settings.liveText.ungranted" = "Allow Screen Recording access to freeze the screen and look up words in videos or images with Live Text.";
+"settings.liveText.ungrantedFootnote" = "Captures stay on your Mac and are discarded as soon as you close the overlay.";
+"settings.liveText.openPrivacy" = "Open Privacy & Security…";
+
+/* Live Text */
+"liveText.scanning" = "Scanning screen…";
+"liveText.hint" = "Click a word or drag to select";
+"liveText.noText" = "No text found on screen";
+"liveText.menu.lookUp" = "Look Up in Lookup";
 
 "settings.online.header" = "Online";
 "settings.online.wikipedia" = "Wikipedia summary";

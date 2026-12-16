@@ -6,10 +6,12 @@ import SwiftUI
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     let engine = Engine()
     private lazy var controller = LookupController(engine: engine)
+    private lazy var liveText = LiveTextController()
     private lazy var settings = SettingsModel(engine: engine)
     private var settingsWindow: NSWindow?
     private var statusItem: NSStatusItem?
     private var hotKey: HotKey?
+    private var liveTextHotKey: HotKey?
 
     func applicationWillFinishLaunching(_ notification: Notification) {
         UserDefaults.standard.register(defaults: ["wikipedia": true, "hanViet": true, "copyFallback": true])
@@ -25,11 +27,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
         NSApp.servicesProvider = self
         NSUpdateDynamicServices()
+        liveText.onLookUp = { [weak self] text in
+            self?.controller.show(query: text)
+        }
+        liveText.onCancel = { [weak self] in
+            self?.controller.show(query: nil)
+        }
+        liveText.onNeedsPermission = { [weak self] in
+            self?.showSettings(nil)
+        }
         registerHotKey(Shortcut.load())
+        registerLiveTextHotKey(Shortcut.loadLiveText())
         settings.onShortcutChange = { [weak self] in self?.registerHotKey($0) ?? false }
+        settings.onLiveTextShortcutChange = { [weak self] in self?.registerLiveTextHotKey($0) ?? false }
         settings.onRecording = { [weak self] recording in
             // Carbon would swallow the combination before the recorder saw it.
-            if recording { self?.hotKey = nil } else { self?.registerHotKey(Shortcut.load()) }
+            if recording {
+                self?.hotKey = nil
+                self?.liveTextHotKey = nil
+            } else {
+                self?.registerHotKey(Shortcut.load())
+                self?.registerLiveTextHotKey(Shortcut.loadLiveText())
+            }
         }
 
         // First launch: show the setup right away rather than wait to be found
@@ -71,16 +90,52 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         return true
     }
 
-    /// Toggles, like Spotlight: pressed while the panel is up, it closes.
+    /// False when the system refuses the combination, e.g. another app holds it.
+    @discardableResult
+    private func registerLiveTextHotKey(_ shortcut: Shortcut?) -> Bool {
+        liveTextHotKey = nil
+        if let shortcut {
+            liveTextHotKey = HotKey(shortcut) { [weak self] in self?.liveTextHotKeyPressed() }
+            if liveTextHotKey == nil { return false }
+        }
+        if let item = statusItem?.menu?.item(withTag: 2) {
+            item.keyEquivalent = shortcut?.keyEquivalent ?? ""
+            item.keyEquivalentModifierMask = shortcut?.flags ?? []
+        }
+        return true
+    }
+
+    /// Toggles, like Spotlight: pressed while the panel or Live Text overlay
+    /// is up, it closes. When watching YouTube with nothing selected, launches
+    /// Live Text on screen directly.
     private func hotKeyPressed() {
+        if liveText.isShown {
+            liveText.close()
+            return
+        }
         if controller.isShown {
             controller.close()
             return
         }
         Task {
-            let selected = await Selection.read(copyFallback: UserDefaults.standard.bool(forKey: "copyFallback"))
-            controller.show(query: selected.flatMap { cleanQuery($0).isEmpty ? nil : $0 })
+            switch await Selection.read(copyFallback: UserDefaults.standard.bool(forKey: "copyFallback")) {
+            case .text(let selected):
+                controller.show(query: cleanQuery(selected).isEmpty ? nil : selected)
+            case .liveText where ScreenCapture.isSupported:
+                liveText.start()
+            case .liveText, .empty:
+                controller.show(query: nil)
+            }
         }
+    }
+
+    private func liveTextHotKeyPressed() {
+        if liveText.isShown {
+            liveText.close()
+            return
+        }
+        if controller.isShown { controller.close() }
+        liveText.start()
     }
 
     // MARK: - Services
@@ -98,15 +153,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         controller.show()
     }
 
+    @objc func showLiveText(_ sender: Any?) {
+        if controller.isShown { controller.close() }
+        liveText.start()
+    }
+
     @objc func showSettings(_ sender: Any?) {
         if settingsWindow == nil {
-            let window = NSWindow(contentViewController: NSHostingController(rootView: SettingsView(model: settings)))
+            let hosting = NSHostingController(rootView: SettingsView(model: settings))
+            let window = NSWindow(contentViewController: hosting)
             window.title = L("settings.windowTitle", "Settings")
-            window.styleMask = [.titled, .closable]
+            window.styleMask = [.titled, .closable, .resizable]
             window.isReleasedWhenClosed = false
             window.delegate = self
+            let maxH = SettingsView.maxHeight
+            window.contentMinSize = NSSize(width: 500, height: 420)
+            window.contentMaxSize = NSSize(width: 500, height: maxH)
+            window.setContentSize(NSSize(width: 500, height: min(SettingsView.preferredHeight, maxH)))
             window.center()
             settingsWindow = window
+        } else if let window = settingsWindow {
+            let maxH = SettingsView.maxHeight
+            window.contentMaxSize = NSSize(width: 500, height: maxH)
+            if window.contentLayoutRect.height > maxH {
+                window.setContentSize(NSSize(width: 500, height: maxH))
+            }
         }
         settings.startWatching()
         NSApp.activate()
@@ -135,6 +206,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let menu = NSMenu()
         let look = menu.addItem(withTitle: L("menu.lookUp", "Look Up…"), action: #selector(showLookup(_:)), keyEquivalent: "")
         look.tag = 1
+        let screen = menu.addItem(
+            withTitle: L("menu.lookUpOnScreen", "Look Up on Screen…"),
+            action: #selector(showLiveText(_:)),
+            keyEquivalent: "")
+        screen.tag = 2
         menu.addItem(.separator())
         menu.addItem(withTitle: L("menu.settings", "Settings…"), action: #selector(showSettings(_:)), keyEquivalent: ",")
         menu.addItem(withTitle: L("menu.about", "About Lookup"), action: #selector(showAbout(_:)), keyEquivalent: "")

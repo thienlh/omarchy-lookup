@@ -7,7 +7,10 @@ import SwiftUI
 final class SettingsModel: ObservableObject {
     @Published var shortcut: Shortcut? = Shortcut.load()
     @Published var shortcutError: String?
+    @Published var liveTextShortcut: Shortcut? = Shortcut.loadLiveText()
+    @Published var liveTextShortcutError: String?
     @Published var trusted = Selection.isTrusted
+    @Published var screenCaptureGranted = ScreenCapture.isGranted
     @Published var loginItem = SMAppService.mainApp.status
     @Published var entries: Int?
     @Published var rebuilding: String?
@@ -17,6 +20,7 @@ final class SettingsModel: ObservableObject {
     let engine: Engine
     /// Registers the shortcut and reports whether the system accepted it.
     var onShortcutChange: (Shortcut?) -> Bool = { _ in true }
+    var onLiveTextShortcutChange: (Shortcut?) -> Bool = { _ in true }
     var onRecording: (Bool) -> Void = { _ in }
     private var timer: Timer?
 
@@ -27,20 +31,23 @@ final class SettingsModel: ObservableObject {
 
     func refresh() {
         trusted = Selection.isTrusted
+        screenCaptureGranted = ScreenCapture.isGranted
         loginItem = SMAppService.mainApp.status
         entries = engine.entryCount()
         historyCount = engine.history.read().count
         japaneseDictionary = engine.systemDictionary.displayName
     }
 
-    /// The Accessibility and Login Items grants happen in System Settings, so
-    /// watch for them while the window is open rather than asking for a reopen.
+    /// The Accessibility, Screen Recording and Login Items grants happen in
+    /// System Settings, so watch for them while the window is open rather than
+    /// asking for a reopen.
     func startWatching() {
         refresh()
         timer?.invalidate()
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 self?.trusted = Selection.isTrusted
+                self?.screenCaptureGranted = ScreenCapture.isGranted
                 self?.loginItem = SMAppService.mainApp.status
             }
         }
@@ -61,6 +68,18 @@ final class SettingsModel: ObservableObject {
         } else {
             _ = onShortcutChange(shortcut)
             shortcutError = L("settings.shortcut.taken", "%@ is taken by another app. Choose another.", new?.display ?? "")
+            NSSound.beep()
+        }
+    }
+
+    func setLiveTextShortcut(_ new: Shortcut?) {
+        if onLiveTextShortcutChange(new) {
+            liveTextShortcut = new
+            liveTextShortcutError = nil
+            Shortcut.saveLiveText(new)
+        } else {
+            _ = onLiveTextShortcutChange(liveTextShortcut)
+            liveTextShortcutError = L("settings.shortcut.taken", "%@ is taken by another app. Choose another.", new?.display ?? "")
             NSSound.beep()
         }
     }
@@ -118,6 +137,15 @@ struct SettingsView: View {
                         .foregroundStyle(.orange)
                         .settingsFootnote()
                 }
+                LabeledContent(L("settings.liveTextShortcut", "Look up on screen")) {
+                    ShortcutRecorder(shortcut: model.liveTextShortcut, onChange: model.setLiveTextShortcut, onRecording: model.onRecording)
+                        .frame(width: 150, height: 24)
+                }
+                if let error = model.liveTextShortcutError {
+                    Label(error, systemImage: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.orange)
+                        .settingsFootnote()
+                }
                 Toggle(L("settings.openAtLogin", "Open at login"), isOn: Binding(
                     get: { model.loginItem == .enabled || model.loginItem == .requiresApproval },
                     set: model.setLaunchAtLogin))
@@ -159,6 +187,26 @@ struct SettingsView: View {
                 Text(L("settings.selectedText.copyFallbackFootnote",
                        "Browsers and Electron apps often hide their selection. Lookup then presses ⌘C for you and puts your clipboard back afterwards."))
                     .settingsFootnote()
+            }
+
+            Section(L("settings.liveText.header", "Screen Live Text")) {
+                if model.screenCaptureGranted {
+                    Label(L("settings.liveText.granted", "Lookup can capture the screen for Live Text."),
+                          systemImage: "checkmark.circle.fill")
+                        .foregroundStyle(.secondary)
+                } else {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(L("settings.liveText.ungranted",
+                               "Allow Screen Recording access to freeze the screen and look up words in videos or images with Live Text."))
+                        Text(L("settings.liveText.ungrantedFootnote",
+                               "Captures stay on your Mac and are discarded as soon as you close the overlay."))
+                            .settingsFootnote()
+                        Button(L("settings.liveText.openPrivacy", "Open Privacy & Security…")) {
+                            ScreenCapture.requestAccess()
+                            ScreenCapture.openPrivacySettings()
+                        }
+                    }
+                }
             }
 
             Section {
@@ -226,7 +274,17 @@ struct SettingsView: View {
         }
         .formStyle(.grouped)
         .frame(width: 500)
-        .fixedSize(horizontal: false, vertical: true)
+        .frame(minHeight: 420, idealHeight: Self.preferredHeight, maxHeight: Self.maxHeight)
+    }
+
+    static var maxHeight: CGFloat {
+        let screen = NSScreen.screens.first { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) } ?? NSScreen.main
+        let available = (screen?.visibleFrame.height ?? 900) - 80
+        return max(420, available)
+    }
+
+    static var preferredHeight: CGFloat {
+        min(maxHeight, 760)
     }
 }
 

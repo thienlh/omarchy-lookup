@@ -1,2 +1,3 @@
 "NSAccessibilityUsageDescription" = "Lookup đọc chữ bạn đang chọn để phím tắt có thể tra từ.";
+"NSScreenCaptureUsageDescription" = "Lookup chụp màn hình ngay trên máy để bạn chọn từ trong video hoặc hình ảnh bằng Live Text.";
 "NSHumanReadableCopyright" = "MIT. Dữ liệu từ điển và nội dung Wikipedia không thuộc giấy phép này.";
