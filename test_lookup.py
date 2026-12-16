@@ -263,6 +263,42 @@ class TestSearch(unittest.TestCase):
         self.assertEqual(app.search(con, "bus")[0], [])
         self.assertEqual(app.search(con, "bu")[0][0][1], "bu")
 
+    def test_vietnamese_iy_variants_match_viet_anh_but_not_english(self):
+        con = memory_db([
+            ("Việt-Anh", "kỹ năng", "- skill"),
+            ("Việt-Anh", "bác sĩ", "- doctor"),
+            ("Việt-Anh", "quy định", "- regulation"),
+            ("Việt-Anh", "ắc qui", "- battery"),
+            ("Việt-Anh", "ác quỷ", "- demon"),
+            ("Việt-Anh", "chí lý", "- reasonable"),
+            ("Việt-Anh", "chi li", "- meticulous"),
+            ("Việt-Anh", "bi", "- marble"),
+            ("Việt-Anh", "mi", "- eyelash"),
+            ("Việt-Anh", "hý", "- neigh"),
+            ("Anh-Việt", "city", "- thành phố"),
+            ("Anh-Việt", "by", "- bởi"),
+            ("Anh-Việt", "my", "- của tôi"),
+            ("Anh-Việt", "hi", "- chào"),
+        ])
+        self.addCleanup(con.close)
+        rows, _, matched = app.search(con, "kĩ năng")
+        self.assertEqual([(r[0], r[1]) for r in rows], [("Việt-Anh", "kỹ năng")])
+        self.assertEqual(matched, "kỹ năng")
+        self.assertEqual(app.search(con, "bác sỹ")[0][0][1], "bác sĩ")
+        self.assertEqual(app.search(con, "qui định")[0][0][1], "quy định")
+        # Exact i/y variants beat diacritic-folded matches on earlier candidates.
+        self.assertEqual([(r[0], r[1]) for r in app.search(con, "ắc quy")[0]], [("Việt-Anh", "ắc qui")])
+        self.assertEqual([(r[0], r[1]) for r in app.search(con, "chý lí")[0]], [("Việt-Anh", "chí lý")])
+        # Ordinary single-token English words must not pick up unrelated Việt-Anh i/y hits.
+        for word in ("by", "my", "hi"):
+            with self.subTest(word=word):
+                self.assertEqual([(r[0], r[1]) for r in app.search(con, word)[0]], [("Anh-Việt", word)])
+        # Diphthongs and closed syllables must not be swapped, and English must not use i/y fallback.
+        self.assertEqual(app.vietnamese_iy_variants("tài"), [])
+        self.assertEqual(app.vietnamese_iy_variants("lợi ích"), [])
+        self.assertEqual(app.vietnamese_iy_variants("đố kị"), ["đố kỵ"])
+        self.assertEqual(app.search(con, "Citi")[0], [])
+
     def test_misses_return_prefix_suggestions(self):
         rows, suggestions, _ = app.search(self.con, "charac")
         self.assertEqual(rows, [])
@@ -437,18 +473,28 @@ class TestHistory(unittest.TestCase):
 class TestWantsWikipedia(unittest.TestCase):
     def test_vietnamese_only_matches_are_not_sent_to_english_wikipedia(self):
         # "lợi ích" otherwise comes back as Colostrum.
-        self.assertFalse(app.wants_wikipedia([("Việt-Anh", "lợi ích", "- benefit")]))
+        rows = [("Việt-Anh", "lợi ích", "- benefit")]
+        for query in ("", "lợi ích", "Lợi ích", "LỢI ÍCH", "nghien cuu", "Nghien Cuu", "NGHIEN CUU", "xài", "XÀI", "xai", "Xai"):
+            with self.subTest(query=query):
+                self.assertFalse(app.wants_wikipedia(rows, query))
+
+    def test_mixed_case_brands_and_acronyms_still_ask_despite_vietnamese_collision(self):
+        # "xAI" folds to "xài" / "xái" in Việt-Anh; acronyms like "TUI" hit "tui".
+        rows = [("Việt-Anh", "xài", "- to spend")]
+        for query in ("xAI", "XAI", "UI", "TUI", "OpenAI"):
+            with self.subTest(query=query):
+                self.assertTrue(app.wants_wikipedia(rows, query))
 
     def test_english_matches_are(self):
-        self.assertTrue(app.wants_wikipedia([("Anh-Việt", "happy", "- vui")]))
-        self.assertTrue(app.wants_wikipedia([("Anh-Nhật", "happy", "幸福な")]))
+        self.assertTrue(app.wants_wikipedia([("Anh-Việt", "happy", "- vui")], "happy"))
+        self.assertTrue(app.wants_wikipedia([("Anh-Nhật", "happy", "幸福な")], "happy"))
 
     def test_unknown_words_are_the_whole_point(self):
-        self.assertTrue(app.wants_wikipedia([]))
+        self.assertTrue(app.wants_wikipedia([], "Google"))
 
     def test_a_word_in_both_still_asks(self):
         self.assertTrue(app.wants_wikipedia(
-            [("Anh-Việt", "ta", "- we"), ("Việt-Anh", "ta", "- we")]))
+            [("Anh-Việt", "ta", "- we"), ("Việt-Anh", "ta", "- we")], "ta"))
 
 
 class TestHyperlink(unittest.TestCase):

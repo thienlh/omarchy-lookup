@@ -22,7 +22,7 @@ final class ReviewTests: XCTestCase {
             do { try Index.build(paths: paths) } catch { errors.add(error) }
         }
         XCTAssertEqual(errors.count, 0, "\(errors)")
-        XCTAssertEqual(Engine(paths: paths, systemDictionary: EmptySystemDictionary()).entryCount(),
+        XCTAssertEqual(Engine(paths: paths, systemDictionary: EmptySystemDictionary(), vietnameseDictionary: EmptySystemDictionary()).entryCount(),
                        DictionarySpec.all.count * 3000)
         let leftovers = try FileManager.default.contentsOfDirectory(atPath: paths.appDir.path).filter { $0.hasSuffix(".tmp") }
         XCTAssertEqual(leftovers, [])
@@ -40,14 +40,18 @@ final class ReviewTests: XCTestCase {
 
     func testHanTextIsNeverSentToWikipediaEvenWithHvdicOff() async throws {
         let paths = try temporaryPaths(self)
-        try "nhất\n".write(to: paths.syllables, atomically: true, encoding: .utf8)
-        let engine = Engine(paths: paths, fetch: FakeNetwork().fetcher, systemDictionary: EmptySystemDictionary())
+        try "nhất\nui\n".write(to: paths.syllables, atomically: true, encoding: .utf8)
+        let engine = Engine(paths: paths, fetch: FakeNetwork().fetcher, systemDictionary: EmptySystemDictionary(), vietnameseDictionary: EmptySystemDictionary())
         let han = SearchResult(query: "學", hits: [], suggestions: [], matched: "學")
         let reading = SearchResult(query: "nhất", hits: [], suggestions: [], matched: "nhất")
         let english = SearchResult(query: "run", hits: [Hit(dictionary: "Anh-Việt", word: "run", body: "")],
                                    suggestions: [], matched: "run")
         let vietnamese = SearchResult(query: "lợi ích", hits: [Hit(dictionary: "Việt-Anh", word: "lợi ích", body: "")],
                                       suggestions: [], matched: "lợi ích")
+        let xai = SearchResult(query: "xAI", hits: [Hit(dictionary: "Việt-Anh", word: "xài", body: "")],
+                               suggestions: [], matched: "xAI")
+        let ui = SearchResult(query: "UI", hits: [Hit(dictionary: "Việt-Anh", word: "úi", body: "")],
+                              suggestions: [], matched: "UI")
         let wikiOnly = OnlineSources(wikipedia: true, hanViet: false)
         let both = OnlineSources(wikipedia: true, hanViet: true)
 
@@ -63,6 +67,10 @@ final class ReviewTests: XCTestCase {
         XCTAssertEqual(p5, OnlinePlan(hanViet: false, wikipedia: false))
         let p6 = await engine.plan(english, sources: .none)
         XCTAssertFalse(p6.any)
+        let p7 = await engine.plan(xai, sources: both)
+        XCTAssertEqual(p7, OnlinePlan(hanViet: false, wikipedia: true))
+        let p8 = await engine.plan(ui, sources: both)
+        XCTAssertEqual(p8, OnlinePlan(hanViet: false, wikipedia: true))
     }
 
     func testSavedSourcesDefaultToOnAndFollowSettings() throws {
@@ -109,7 +117,7 @@ final class ListSupportTests: XCTestCase {
             "run": [Hit(dictionary: "Anh-Nhật", word: "run", body: "走る")],
             "食べる": [Hit(dictionary: "Nhật-Anh", word: "食べる", body: "eat")],
         ])
-        let found = Engine(paths: paths, systemDictionary: system).dictionaries(for: ["Run", "ăn", "食べる", "zzz"])
+        let found = Engine(paths: paths, systemDictionary: system, vietnameseDictionary: EmptySystemDictionary()).dictionaries(for: ["Run", "ăn", "食べる", "zzz"])
         XCTAssertEqual(found["Run"], ["Anh-Việt", "Anh-Nhật"])
         XCTAssertEqual(found["ăn"], ["Việt-Anh"])
         XCTAssertEqual(found["食べる"], ["Nhật-Anh"])

@@ -343,6 +343,11 @@ class TestWikiSummary(unittest.TestCase):
 
 
 class TestWikipediaCLI(unittest.TestCase):
+    def setUp(self):
+        tmp = self.enterContext(tempfile.TemporaryDirectory())
+        self.enterContext(mock.patch.object(app, "APP_DIR", tmp))
+        self.enterContext(mock.patch.object(app, "HISTORY", os.path.join(tmp, "history")))
+
     def test_wikipedia_needs_no_dictionary_index_and_bypasses_setup_commands(self):
         with (
             tempfile.TemporaryDirectory() as tmp,
@@ -397,6 +402,58 @@ class TestWikipediaCLI(unittest.TestCase):
         self.assertIn("Definition", text)
         # Offline first: Wikipedia is the lowest-priority source.
         self.assertLess(text.index("Definition"), text.index("[Wikipedia]"))
+
+    def test_mixed_case_brand_colliding_with_viet_anh_still_shows_wikipedia(self):
+        article = {"title": "xAI", "extract": "An artificial intelligence company.",
+                   "url": "https://en.wikipedia.org/wiki/xAI"}
+        with tempfile.TemporaryDirectory() as tmp:
+            db = os.path.join(tmp, "index.db")
+            con = sqlite3.connect(db)
+            con.execute("CREATE TABLE entries(dict TEXT, word TEXT, lword TEXT, norm TEXT, body TEXT)")
+            con.execute("INSERT INTO entries VALUES('Việt-Anh', 'xài', 'xài', 'xai', '- to spend')")
+            con.commit()
+            con.close()
+            with (
+                mock.patch.object(app, "DB", db),
+                mock.patch.object(app, "SYLLABLES", os.path.join(tmp, "absent.txt")),
+                mock.patch.object(app, "_SYLLABLES", None),
+                mock.patch.object(app, "wiki_summary", return_value=article) as summary,
+                mock.patch.object(sys, "argv", ["lookup", "xAI"]),
+                contextlib.redirect_stdout(io.StringIO()) as out,
+            ):
+                app.main()
+            summary.assert_called_once_with("xAI")
+        text = out.getvalue()
+        self.assertIn("xài", text)
+        self.assertIn("[Wikipedia]", text)
+        self.assertLess(text.index("[Việt-Anh]"), text.index("[Wikipedia]"))
+
+    def test_ascii_acronym_colliding_with_syllable_list_still_asks_wikipedia(self):
+        article = {"title": "User interface", "extract": "The point of interaction.",
+                   "url": "https://en.wikipedia.org/wiki/User_interface"}
+        with tempfile.TemporaryDirectory() as tmp:
+            db = os.path.join(tmp, "index.db")
+            con = sqlite3.connect(db)
+            con.execute("CREATE TABLE entries(dict TEXT, word TEXT, lword TEXT, norm TEXT, body TEXT)")
+            con.execute("INSERT INTO entries VALUES('Việt-Anh', 'úi', 'úi', 'ui', '- ouch')")
+            con.commit()
+            con.close()
+            syllables = os.path.join(tmp, "hanviet-syllables.txt")
+            with open(syllables, "w", encoding="utf-8") as fh:
+                fh.write("ui\nnhất\n")
+            with (
+                mock.patch.object(app, "DB", db),
+                mock.patch.object(app, "SYLLABLES", syllables),
+                mock.patch.object(app, "_SYLLABLES", None),
+                mock.patch.object(app, "hvdic_entry") as hvdic,
+                mock.patch.object(app, "wiki_summary", return_value=article) as summary,
+                mock.patch.object(sys, "argv", ["lookup", "UI"]),
+                contextlib.redirect_stdout(io.StringIO()) as out,
+            ):
+                app.main()
+            hvdic.assert_not_called()
+            summary.assert_called_once_with("UI")
+        self.assertIn("[Wikipedia]", out.getvalue())
 
     def test_no_wiki_flag_stays_fully_offline(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -27,25 +27,22 @@ public struct EmptySystemDictionary: SystemDictionaryProviding {
     public func contains(_ word: String) -> [String] { [] }
 }
 
-/// Queries Apple's built-in Japanese–English dictionary (Sanseido WISDOM) via
-/// `DictionaryServices.framework`. Handles both English → Japanese (`Anh-Nhật`)
-/// and Japanese → English (`Nhật-Anh`), including English inflections and
-/// Japanese verb/adjective conjugations.
-public final class SystemJapaneseDictionary: SystemDictionaryProviding, @unchecked Sendable {
-    public static let shared = SystemJapaneseDictionary()
+/// Dynamic bridge to `DictionaryServices.framework` so both Japanese (WISDOM)
+/// and Vietnamese–English (Lạc Việt) built-in dictionaries share the lookup
+/// plumbing without linking private headers.
+final class DictionaryServicesBridge: @unchecked Sendable {
+    static let shared = DictionaryServicesBridge()
 
-    /// Preferred built-in dictionary bundle identifier on macOS.
-    public static let preferredIdentifier = "com.apple.dictionary.ja-en.WISDOM"
     private static let frameworkPath =
         "/System/Library/Frameworks/CoreServices.framework/Frameworks/DictionaryServices.framework/DictionaryServices"
 
-    private typealias CopyAvailableFn = @convention(c) () -> Unmanaged<CFSet>?
-    private typealias GetStringFn = @convention(c) (AnyObject) -> Unmanaged<CFString>?
-    private typealias GetURLFn = @convention(c) (AnyObject) -> Unmanaged<CFURL>?
-    private typealias CopyRecordsFn = @convention(c) (AnyObject, CFString, Int, Int) -> Unmanaged<CFArray>?
-    private typealias RecordCopyDataFn = @convention(c) (AnyObject, Int) -> Unmanaged<CFString>?
+    typealias CopyAvailableFn = @convention(c) () -> Unmanaged<CFSet>?
+    typealias GetStringFn = @convention(c) (AnyObject) -> Unmanaged<CFString>?
+    typealias GetURLFn = @convention(c) (AnyObject) -> Unmanaged<CFURL>?
+    typealias CopyRecordsFn = @convention(c) (AnyObject, CFString, Int, Int) -> Unmanaged<CFArray>?
+    typealias RecordCopyDataFn = @convention(c) (AnyObject, Int) -> Unmanaged<CFString>?
 
-    private struct Symbols {
+    struct Symbols {
         let copyAvailable: CopyAvailableFn
         let getIdentifier: GetStringFn
         let getName: GetStringFn
@@ -55,12 +52,9 @@ public final class SystemJapaneseDictionary: SystemDictionaryProviding, @uncheck
         let recordGetHeadword: GetStringFn
     }
 
-    private let lock = NSLock()
-    private let symbols: Symbols?
-    private var cachedDictionary: AnyObject?
-    private var cachedName: String?
+    let symbols: Symbols?
 
-    public init() {
+    private init() {
         guard let handle = dlopen(Self.frameworkPath, RTLD_LAZY),
               let sAvail = dlsym(handle, "DCSCopyAvailableDictionaries"),
               let sIdent = dlsym(handle, "DCSDictionaryGetIdentifier"),
@@ -83,6 +77,48 @@ public final class SystemJapaneseDictionary: SystemDictionaryProviding, @uncheck
             recordGetHeadword: unsafeBitCast(sHead, to: GetStringFn.self))
     }
 
+    func resolve(preferredIdentifier: String, fallbackPrefix: String) -> (AnyObject, String?)? {
+        guard let symbols,
+              let set = symbols.copyAvailable()?.takeRetainedValue() as? Set<AnyHashable>
+        else { return nil }
+
+        var fallback: (AnyObject, String?)?
+        var chosen: (AnyObject, String?)?
+        for item in set {
+            let obj = item as AnyObject
+            guard let ident = symbols.getIdentifier(obj)?.takeUnretainedValue() as String? else { continue }
+            // A nil URL means the MobileAsset dictionary is not downloaded on disk.
+            guard symbols.getURL(obj)?.takeUnretainedValue() != nil else { continue }
+            let name = symbols.getName(obj)?.takeUnretainedValue() as String?
+            if ident == preferredIdentifier {
+                chosen = (obj, name)
+                break
+            }
+            if ident.hasPrefix(fallbackPrefix), fallback == nil {
+                fallback = (obj, name)
+            }
+        }
+        return chosen ?? fallback
+    }
+}
+
+/// Queries Apple's built-in Japanese–English dictionary (Sanseido WISDOM) via
+/// `DictionaryServices.framework`. Handles both English → Japanese (`Anh-Nhật`)
+/// and Japanese → English (`Nhật-Anh`), including English inflections and
+/// Japanese verb/adjective conjugations.
+public final class SystemJapaneseDictionary: SystemDictionaryProviding, @unchecked Sendable {
+    public static let shared = SystemJapaneseDictionary()
+
+    /// Preferred built-in dictionary bundle identifier on macOS.
+    public static let preferredIdentifier = "com.apple.dictionary.ja-en.WISDOM"
+
+    private let lock = NSLock()
+    private let bridge = DictionaryServicesBridge.shared
+    private var cachedDictionary: AnyObject?
+    private var cachedName: String?
+
+    public init() {}
+
     public var isAvailable: Bool {
         resolveDictionary() != nil
     }
@@ -104,27 +140,10 @@ public final class SystemJapaneseDictionary: SystemDictionaryProviding, @uncheck
         }
         lock.unlock()
 
-        guard let symbols,
-              let set = symbols.copyAvailable()?.takeRetainedValue() as? Set<AnyHashable>
+        guard let result = bridge.resolve(
+            preferredIdentifier: Self.preferredIdentifier,
+            fallbackPrefix: "com.apple.dictionary.ja-en.")
         else { return nil }
-
-        var fallback: (AnyObject, String?)?
-        var chosen: (AnyObject, String?)?
-        for item in set {
-            let obj = item as AnyObject
-            guard let ident = symbols.getIdentifier(obj)?.takeUnretainedValue() as String? else { continue }
-            // A nil URL means the MobileAsset dictionary is not downloaded on disk.
-            guard symbols.getURL(obj)?.takeUnretainedValue() != nil else { continue }
-            let name = symbols.getName(obj)?.takeUnretainedValue() as String?
-            if ident == Self.preferredIdentifier {
-                chosen = (obj, name)
-                break
-            }
-            if ident.hasPrefix("com.apple.dictionary.ja-en."), fallback == nil {
-                fallback = (obj, name)
-            }
-        }
-        guard let result = chosen ?? fallback else { return nil }
         lock.lock()
         cachedDictionary = result.0
         cachedName = result.1
@@ -134,7 +153,7 @@ public final class SystemJapaneseDictionary: SystemDictionaryProviding, @uncheck
 
     public func lookup(_ query: String) -> [Hit] {
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !q.isEmpty, let symbols, let dict = resolveDictionary() else { return [] }
+        guard !q.isEmpty, let symbols = bridge.symbols, let dict = resolveDictionary() else { return [] }
         guard let rawRecords = symbols.copyRecords(dict, q as CFString, 0, 20)?.takeRetainedValue() as? [AnyObject]
         else { return [] }
 
@@ -173,7 +192,7 @@ public final class SystemJapaneseDictionary: SystemDictionaryProviding, @uncheck
 
     public func suggestions(for query: String, limit: Int = 15) -> [String] {
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !q.isEmpty, limit > 0, let symbols, let dict = resolveDictionary() else { return [] }
+        guard !q.isEmpty, limit > 0, let symbols = bridge.symbols, let dict = resolveDictionary() else { return [] }
         guard let rawRecords = symbols.copyRecords(dict, q as CFString, 1, limit * 4)?.takeRetainedValue() as? [AnyObject]
         else { return [] }
 
@@ -194,7 +213,7 @@ public final class SystemJapaneseDictionary: SystemDictionaryProviding, @uncheck
 
     public func contains(_ word: String) -> [String] {
         let q = word.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !q.isEmpty, let symbols, let dict = resolveDictionary() else { return [] }
+        guard !q.isEmpty, let symbols = bridge.symbols, let dict = resolveDictionary() else { return [] }
         guard let rawRecords = symbols.copyRecords(dict, q as CFString, 0, 10)?.takeRetainedValue() as? [AnyObject],
               !rawRecords.isEmpty
         else { return [] }
@@ -472,5 +491,339 @@ public enum WisdomParser {
               let range = Range(match.range(at: 1), in: text)
         else { return nil }
         return String(text[range])
+    }
+}
+
+// MARK: - Lạc Việt (macOS Vietnamese–English)
+
+/// Queries Apple's built-in Vietnamese–English dictionary (Từ điển Lạc Việt)
+/// via `DictionaryServices.framework` as a fallback when StarDict has no hit.
+public final class SystemVietnameseDictionary: SystemDictionaryProviding, @unchecked Sendable {
+    public static let shared = SystemVietnameseDictionary()
+
+    /// Built-in Lạc Việt dictionary bundle identifier on macOS.
+    public static let preferredIdentifier = "com.apple.dictionary.vi-en.oup"
+
+    private let lock = NSLock()
+    private let bridge = DictionaryServicesBridge.shared
+    private var cachedDictionary: AnyObject?
+    private var cachedName: String?
+
+    public init() {}
+
+    public var isAvailable: Bool {
+        resolveDictionary() != nil
+    }
+
+    public var displayName: String? {
+        _ = resolveDictionary()
+        lock.lock()
+        defer { lock.unlock() }
+        return cachedName
+    }
+
+    private func resolveDictionary() -> AnyObject? {
+        lock.lock()
+        if let cached = cachedDictionary {
+            lock.unlock()
+            return cached
+        }
+        lock.unlock()
+
+        guard let result = bridge.resolve(
+            preferredIdentifier: Self.preferredIdentifier,
+            fallbackPrefix: "com.apple.dictionary.vi-en.")
+        else { return nil }
+        lock.lock()
+        cachedDictionary = result.0
+        cachedName = result.1
+        lock.unlock()
+        return result.0
+    }
+
+    public func lookup(_ query: String) -> [Hit] {
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty, let symbols = bridge.symbols, let dict = resolveDictionary() else { return [] }
+        let direct = queryHits(q, in: dict, symbols: symbols)
+        if !direct.isEmpty { return direct }
+        // Vietnamese i/y spelling fallback ("đố kị" -> "đố kỵ"), restricted to
+        // Việt-Anh so English lookups like "Citi" never match "city".
+        for variant in vietnameseIYVariants(q) {
+            let hits = queryHits(variant, in: dict, symbols: symbols)
+                .filter { $0.dictionary == DictionarySpec.vietnameseEnglish }
+            if !hits.isEmpty { return hits }
+        }
+        return []
+    }
+
+    private func queryHits(_ q: String, in dict: AnyObject, symbols: DictionaryServicesBridge.Symbols) -> [Hit] {
+        guard let rawRecords = symbols.copyRecords(dict, q as CFString, 0, 20)?.takeRetainedValue() as? [AnyObject]
+        else { return [] }
+
+        var records: [WisdomRecord] = []
+        var seenIDs = Set<String>()
+        for rec in rawRecords {
+            let headword = symbols.recordGetHeadword(rec)?.takeUnretainedValue() as String? ?? q
+            if let xml = symbols.recordCopyData(rec, 0)?.takeRetainedValue() as String?, !xml.isEmpty {
+                let meta = WisdomParser.metadata(xml)
+                let key = meta.id ?? xml
+                guard seenIDs.insert(key).inserted else { continue }
+                records.append(WisdomRecord(
+                    id: meta.id ?? "",
+                    title: meta.title ?? headword.trimmingCharacters(in: .whitespacesAndNewlines),
+                    xml: xml,
+                    plainFallback: nil))
+            } else if let plain = symbols.recordCopyData(rec, 3)?.takeRetainedValue() as String?, !plain.isEmpty {
+                let clean = headword.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard seenIDs.insert(clean + ":" + plain).inserted else { continue }
+                records.append(WisdomRecord(id: "", title: clean, xml: nil, plainFallback: plain))
+            }
+        }
+        let ranked = WisdomParser.selectRecords(records, for: q)
+        return ranked.compactMap { record -> Hit? in
+            if let xml = record.xml, let entry = LacVietParser.parse(xml) {
+                return Hit(dictionary: entry.dictionary, word: entry.headword, body: "", entry: entry)
+            }
+            if let plain = record.plainFallback {
+                let isVE = normalize(record.title) != record.title.lowercased()
+                let dictName = isVE ? DictionarySpec.vietnameseEnglish : DictionarySpec.englishVietnamese
+                let entry = Entry(dictionary: dictName, headword: record.title, ipa: nil, reading: nil, lines: [.text(plain)])
+                return Hit(dictionary: dictName, word: record.title, body: plain, entry: entry)
+            }
+            return nil
+        }
+    }
+
+    public func suggestions(for query: String, limit: Int = 15) -> [String] {
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty, limit > 0, let symbols = bridge.symbols, let dict = resolveDictionary() else { return [] }
+        guard let rawRecords = symbols.copyRecords(dict, q as CFString, 1, limit * 4)?.takeRetainedValue() as? [AnyObject]
+        else { return [] }
+
+        let allowAffix = q.hasPrefix("-")
+        var seen = Set<String>()
+        var out: [String] = []
+        for rec in rawRecords {
+            guard let raw = symbols.recordGetHeadword(rec)?.takeUnretainedValue() as String? else { continue }
+            let word = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !word.isEmpty else { continue }
+            if !allowAffix && (word.hasPrefix("-") || word.hasSuffix("-")) { continue }
+            if seen.insert(word.lowercased()).inserted {
+                out.append(word)
+            }
+        }
+        return Array(out.sorted { ($0.count, $0) < ($1.count, $1) }.prefix(limit))
+    }
+
+    public func contains(_ word: String) -> [String] {
+        let q = word.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty, let symbols = bridge.symbols, let dict = resolveDictionary() else { return [] }
+        return Self.resolveContains(q) { candidate in
+            self.directContains(candidate, in: dict, symbols: symbols)
+        }
+    }
+
+    /// Mirrors `lookup(_:)`'s Vietnamese-only i/y variant fallback so Recent
+    /// rows like "đố kị" still show their `Việt-Anh` badge when Lạc Việt only
+    /// indexes "đố kỵ".
+    static func resolveContains(_ query: String, direct: (String) -> [String]) -> [String] {
+        let exact = direct(query)
+        if !exact.isEmpty { return exact }
+        for variant in vietnameseIYVariants(query) {
+            if direct(variant).contains(DictionarySpec.vietnameseEnglish) {
+                return [DictionarySpec.vietnameseEnglish]
+            }
+        }
+        return []
+    }
+
+    private func directContains(_ q: String, in dict: AnyObject, symbols: DictionaryServicesBridge.Symbols) -> [String] {
+        guard let rawRecords = symbols.copyRecords(dict, q as CFString, 0, 10)?.takeRetainedValue() as? [AnyObject],
+              !rawRecords.isEmpty
+        else { return [] }
+        var found = Set<String>()
+        for rec in rawRecords {
+            guard let xml = symbols.recordCopyData(rec, 0)?.takeRetainedValue() as String? else { continue }
+            let meta = WisdomParser.metadata(xml)
+            guard let title = meta.title else { continue }
+            let exact = title.caseInsensitiveCompare(q) == .orderedSame
+            let head = (symbols.recordGetHeadword(rec)?.takeUnretainedValue() as String? ?? "")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            guard exact || head.caseInsensitiveCompare(q) == .orderedSame else { continue }
+            let dictName = LacVietParser.dictionaryName(id: meta.id ?? "")
+            found.insert(dictName)
+        }
+        return [DictionarySpec.englishVietnamese, DictionarySpec.vietnameseEnglish].filter(found.contains)
+    }
+}
+
+/// Pure parser for Lạc Việt (`com.apple.dictionary.vi-en.oup`) XHTML entries
+/// returned by macOS Dictionary Services.
+public enum LacVietParser {
+    static func dictionaryName(id: String) -> String {
+        (id.hasPrefix("v_") || id.contains("vi-en"))
+            ? DictionarySpec.vietnameseEnglish
+            : DictionarySpec.englishVietnamese
+    }
+
+    public static func parse(_ xml: String) -> Entry? {
+        guard let doc = try? XMLDocument(xmlString: xml, options: []),
+              let entry = findEntryElement(in: doc)
+        else { return nil }
+
+        let id = entry.attribute(forName: "id")?.stringValue ?? ""
+        let dictionary = dictionaryName(id: id)
+        let isVE = dictionary == DictionarySpec.vietnameseEnglish
+        var headword = cleanText(entry.attribute(forName: "d:title")?.stringValue ?? "")
+        var ipa: String?
+        var lines: [Entry.Line] = []
+
+        if let hwg = childElements(entry).first(where: { classes($0).contains("hwg") }) {
+            if headword.isEmpty, let hw = firstDescendant(hwg, havingClass: "hw") {
+                headword = cleanText(hw.stringValue ?? "")
+            }
+            // Vietnamese entries repeat the headword inside .ph; only English
+            // entries carry phonetic pronunciation there.
+            if !isVE,
+               let pr = childElements(hwg).first(where: { classes($0).contains("pr") }),
+               let ph = firstDescendant(pr, havingClass: "ph")
+            {
+                let value = cleanText(ph.stringValue ?? "")
+                if !value.isEmpty && value.caseInsensitiveCompare(headword) != .orderedSame {
+                    ipa = value
+                }
+            }
+        }
+
+        for child in childElements(entry) {
+            let cls = classes(child)
+            if cls.contains("gramb") {
+                visitGramb(child, into: &lines)
+            } else if cls.contains("idmb") {
+                visitIdmb(child, into: &lines)
+            }
+        }
+
+        if lines.isEmpty {
+            let fallback = cleanText(entry.stringValue ?? "")
+            if !fallback.isEmpty { lines.append(.text(fallback)) }
+        }
+        guard !headword.isEmpty || !lines.isEmpty else { return nil }
+        return Entry(dictionary: dictionary, headword: headword, ipa: ipa, reading: nil, lines: lines)
+    }
+
+    private static func visitGramb(_ el: XMLElement, into lines: inout [Entry.Line]) {
+        for child in childElements(el) {
+            let cls = classes(child)
+            if cls.contains("ps") || cls.contains("gr") || cls.contains("lg") {
+                let text = cleanText(child.stringValue ?? "")
+                if !text.isEmpty { lines.append(.partOfSpeech(text)) }
+            } else if cls.contains("aux") {
+                let text = cleanText(child.stringValue ?? "")
+                if !text.isEmpty {
+                    if case .partOfSpeech(let prev)? = lines.last {
+                        lines[lines.count - 1] = .partOfSpeech("\(prev)  \(text)")
+                    } else {
+                        lines.append(.text(text))
+                    }
+                }
+            } else if cls.contains("semb") {
+                visitSemb(child, into: &lines)
+            } else if cls.contains("gramb") {
+                visitGramb(child, into: &lines)
+            }
+        }
+    }
+
+    private static func visitSemb(_ el: XMLElement, into lines: inout [Entry.Line]) {
+        var prefix = ""
+        for child in childElements(el) {
+            let cls = classes(child)
+            if cls.contains("sn") {
+                continue
+            } else if cls.contains("lg") || cls.contains("ind") {
+                let label = cleanText(child.stringValue ?? "")
+                if !label.isEmpty {
+                    prefix = prefix.isEmpty ? label : "\(prefix) \(label)"
+                }
+            } else if cls.contains("trg") || cls.contains("xrg") {
+                let text = cleanText(child.stringValue ?? "")
+                if !text.isEmpty {
+                    let combined = prefix.isEmpty ? text : "\(prefix) \(text)"
+                    prefix = ""
+                    lines.append(.definition(combined))
+                }
+            } else if cls.contains("exg") {
+                visitExg(child, into: &lines)
+            } else if cls.contains("synList") || cls.contains("antList") {
+                let text = cleanText(child.stringValue ?? "")
+                if !text.isEmpty { lines.append(.text(text)) }
+            } else if cls.contains("semb") {
+                if !prefix.isEmpty {
+                    lines.append(.heading(prefix))
+                    prefix = ""
+                }
+                visitSemb(child, into: &lines)
+            }
+        }
+        if !prefix.isEmpty {
+            lines.append(.heading(prefix))
+        }
+    }
+
+    private static func visitExg(_ el: XMLElement, into lines: inout [Entry.Line]) {
+        let example = firstDescendant(el, havingClass: "ex").map { cleanText($0.stringValue ?? "") } ?? ""
+        guard !example.isEmpty else { return }
+        let translation = childElements(el)
+            .first(where: { classes($0).contains("trg") })
+            .map { cleanText($0.stringValue ?? "") }
+        let cleanTranslation = (translation?.isEmpty == true) ? nil : translation
+        lines.append(.example(example, translation: cleanTranslation))
+    }
+
+    private static func visitIdmb(_ el: XMLElement, into lines: inout [Entry.Line]) {
+        for sec in childElements(el) where classes(sec).contains("idmsec") {
+            if let idm = childElements(sec).first(where: { classes($0).contains("idm") }) {
+                let text = cleanText(idm.stringValue ?? "")
+                if !text.isEmpty { lines.append(.heading(text)) }
+            }
+            for semb in childElements(sec) where classes(semb).contains("semb") {
+                visitSemb(semb, into: &lines)
+            }
+        }
+    }
+
+    private static func findEntryElement(in doc: XMLDocument) -> XMLElement? {
+        guard let root = doc.rootElement() else { return nil }
+        return firstDescendantOrSelf(root) { $0.name == "d:entry" || classes($0).contains("entry") }
+    }
+
+    private static func firstDescendantOrSelf(_ el: XMLElement, where predicate: (XMLElement) -> Bool) -> XMLElement? {
+        if predicate(el) { return el }
+        for child in childElements(el) {
+            if let found = firstDescendantOrSelf(child, where: predicate) { return found }
+        }
+        return nil
+    }
+
+    private static func childElements(_ el: XMLElement) -> [XMLElement] {
+        (el.children ?? []).compactMap { $0 as? XMLElement }
+    }
+
+    private static func firstDescendant(_ el: XMLElement, havingClass name: String) -> XMLElement? {
+        for child in childElements(el) {
+            if classes(child).contains(name) { return child }
+            if let found = firstDescendant(child, havingClass: name) { return found }
+        }
+        return nil
+    }
+
+    private static func classes(_ el: XMLElement) -> Set<String> {
+        guard let value = el.attribute(forName: "class")?.stringValue else { return [] }
+        return Set(value.split(separator: " ").map(String.init))
+    }
+
+    private static func cleanText(_ s: String) -> String {
+        stripControl(s).split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
     }
 }

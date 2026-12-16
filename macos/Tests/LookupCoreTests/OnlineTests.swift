@@ -77,7 +77,7 @@ final class HvdicParserTests: XCTestCase {
 }
 
 final class HanVietClientTests: XCTestCase {
-    func client(_ network: FakeNetwork, syllables: [String] = ["nhất", "lam", "a"]) throws -> (HanVietClient, Paths) {
+    func client(_ network: FakeNetwork, syllables: [String] = ["nhất", "lam", "a", "ui"]) throws -> (HanVietClient, Paths) {
         let paths = try temporaryPaths(self)
         try (syllables.joined(separator: "\n") + "\n").write(to: paths.syllables, atomically: true, encoding: .utf8)
         return (HanVietClient(paths: paths, fetch: network.fetcher), paths)
@@ -85,11 +85,11 @@ final class HanVietClientTests: XCTestCase {
 
     func testTheGate() async throws {
         let (hv, _) = try client(FakeNetwork())
-        for word in ["nhất", "lam", "NHẤT", "學"] {
+        for word in ["nhất", "lam", "NHẤT", "ui", "學"] {
             let wants = await hv.wants(word)
             XCTAssertTrue(wants, word)
         }
-        for word in ["happy", "lợi ích", "nhất lam", ""] {
+        for word in ["happy", "lợi ích", "nhất lam", "UI", "xAI", ""] {
             let wants = await hv.wants(word)
             XCTAssertFalse(wants, word)
         }

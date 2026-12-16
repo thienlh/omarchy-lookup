@@ -15,6 +15,7 @@ final class SettingsModel: ObservableObject {
     @Published var entries: Int?
     @Published var rebuilding: String?
     @Published var historyCount = 0
+    @Published var vietnameseDictionary: String?
     @Published var japaneseDictionary: String?
 
     let engine: Engine
@@ -35,6 +36,7 @@ final class SettingsModel: ObservableObject {
         loginItem = SMAppService.mainApp.status
         entries = engine.entryCount()
         historyCount = engine.history.read().count
+        vietnameseDictionary = engine.vietnameseDictionary.displayName
         japaneseDictionary = engine.systemDictionary.displayName
     }
 
@@ -221,6 +223,20 @@ struct SettingsView: View {
             }
 
             Section(L("settings.dictionaries.header", "Dictionaries")) {
+                LabeledContent(L("settings.dictionaries.vietnamese", "Vietnamese–English")) {
+                    if let name = model.vietnameseDictionary {
+                        Text(name).foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail)
+                    } else {
+                        Button(L("settings.dictionaries.openDictionary", "Open Dictionary…")) {
+                            NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/Dictionary.app"))
+                        }
+                    }
+                }
+                if model.vietnameseDictionary == nil {
+                    Text(L("settings.dictionaries.vietnameseFootnote",
+                           "Enable “Vietnamese - English” in Dictionary.app Settings to fall back to Lạc Việt when the index has no entry."))
+                        .settingsFootnote()
+                }
                 LabeledContent(L("settings.dictionaries.japanese", "Japanese–English")) {
                     if let name = model.japaneseDictionary {
                         Text(name).foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail)

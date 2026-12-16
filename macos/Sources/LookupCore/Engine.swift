@@ -8,17 +8,20 @@ public final class Engine {
     public let history: History
     public let hanViet: HanVietClient
     public let systemDictionary: any SystemDictionaryProviding
+    public let vietnameseDictionary: any SystemDictionaryProviding
     var db: Database?
 
     public init(
         paths: Paths = .standard,
         fetch: @escaping Fetcher = urlSessionFetcher,
-        systemDictionary: any SystemDictionaryProviding = SystemJapaneseDictionary.shared
+        systemDictionary: any SystemDictionaryProviding = SystemJapaneseDictionary.shared,
+        vietnameseDictionary: any SystemDictionaryProviding = SystemVietnameseDictionary.shared
     ) {
         self.paths = paths
         history = History(url: paths.history)
         hanViet = HanVietClient(paths: paths, fetch: fetch)
         self.systemDictionary = systemDictionary
+        self.vietnameseDictionary = vietnameseDictionary
     }
 
     public var hasIndex: Bool {
@@ -36,19 +39,29 @@ public final class Engine {
             db = try Database(path: paths.database.path, readOnly: true)
         }
         let sqlResult = try LookupCore.search(db!, query, allowedDictionaries: DictionarySpec.indexedNames)
+        // Fall back to macOS's built-in Lạc Việt dictionary when StarDict has no hit.
+        let lacVietHits = sqlResult.hits.isEmpty ? vietnameseDictionary.lookup(sqlResult.query) : []
         let systemHits = systemDictionary.lookup(sqlResult.query)
-        let combined = sqlResult.hits + systemHits
+        let combined = sqlResult.hits + lacVietHits + systemHits
         if !combined.isEmpty {
             let rank = { (hit: Hit) in DictionarySpec.order[hit.dictionary] ?? DictionarySpec.order.count }
             let sorted = combined.enumerated()
                 .sorted { (rank($0.element), $0.offset) < (rank($1.element), $1.offset) }
                 .map(\.element)
-            let matched = !sqlResult.hits.isEmpty ? sqlResult.matched : (systemHits.first?.word ?? sqlResult.query)
+            let matched: String
+            if !sqlResult.hits.isEmpty {
+                matched = sqlResult.matched
+            } else if let first = lacVietHits.first {
+                matched = first.word
+            } else {
+                matched = systemHits.first?.word ?? sqlResult.query
+            }
             return SearchResult(query: sqlResult.query, hits: sorted, suggestions: [], matched: matched)
         }
+        let lacVietSuggestions = vietnameseDictionary.suggestions(for: sqlResult.query, limit: 15)
         let systemSuggestions = systemDictionary.suggestions(for: sqlResult.query, limit: 15)
         var seen = Set<String>()
-        let merged = (sqlResult.suggestions + systemSuggestions)
+        let merged = (sqlResult.suggestions + lacVietSuggestions + systemSuggestions)
             .filter { seen.insert($0.lowercased()).inserted }
             .sorted { ($0.count, $0) < ($1.count, $1) }
         return SearchResult(
@@ -73,6 +86,9 @@ extension Engine {
         var out: [String: [String]] = [:]
         for word in words {
             var names = Set((try? lookupRows(word)) ?? []).intersection(DictionarySpec.indexedNames)
+            if names.isEmpty {
+                names.formUnion(vietnameseDictionary.contains(word))
+            }
             names.formUnion(systemDictionary.contains(word))
             out[word] = DictionarySpec.displayOrder.filter(names.contains)
         }

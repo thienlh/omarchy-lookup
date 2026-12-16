@@ -172,33 +172,93 @@ def base_forms(word):
 
 
 def lookup(con, form):
-    for sql, arg in (
-        ("SELECT dict, word, body FROM entries WHERE lword=?", form.lower()),
-        ("SELECT dict, word, body FROM entries WHERE norm=?", normalize(form)),
-    ):
-        rows = con.execute(sql, (arg,)).fetchall()
-        if rows:
-            return rows
-    return []
+    return lookup_exact(con, form) or lookup_folded(con, form)
+
+
+def lookup_exact(con, form):
+    return con.execute("SELECT dict, word, body FROM entries WHERE lword=?", (form.lower(),)).fetchall()
+
+
+def lookup_folded(con, form):
+    return con.execute("SELECT dict, word, body FROM entries WHERE norm=?", (normalize(form),)).fetchall()
 
 
 DICT_ORDER = {dictionary["name"]: i for i, dictionary in enumerate(DICTS)}
 # INFLECTIONS is English morphology. Applied to Vietnamese headwords it matches
 # by accident: "bus" would find "bu", "this" would find "thi".
 ENGLISH_HEADWORDS = {d["name"] for d in DICTS if d.get("headwords") == "en"}
+VIETNAMESE_HEADWORDS = {d["name"] for d in DICTS if d.get("headwords") == "vi"}
+
+_VI_IY_SWAP = str.maketrans("iìíỉĩịyỳýỷỹỵIÌÍỈĨỊYỲÝỶỸỴ", "yỳýỷỹỵiìíỉĩịYỲÝỶỸỴIÌÍỈĨỊ")
+
+
+def vietnamese_iy_variants(query):
+    """Orthographic i/y variants for Vietnamese open syllables ('đố kị' <-> 'đố kỵ',
+    'kĩ năng' <-> 'kỹ năng', 'qui định' <-> 'quy định'). Diphthongs ('ai', 'oi', 'ui')
+    and closed syllables ('linh') are untouched."""
+    tokens = query.split()
+    swappable = []
+    for idx, token in enumerate(tokens):
+        nfc = unicodedata.normalize("NFC", token)
+        if len(nfc) < 2 or ord(nfc[-1]) not in _VI_IY_SWAP:
+            continue
+        stem = nfc[:-1]
+        norm_stem = normalize(stem)
+        if not norm_stem:
+            continue
+        prev = norm_stem[-1]
+        if norm_stem.endswith("qu") or (prev.isalpha() and prev not in "aeiouyg"):
+            swappable.append((idx, nfc, stem + nfc[-1].translate(_VI_IY_SWAP)))
+    if not swappable or len(swappable) > 4:
+        return []
+    variants = []
+    for mask in range(1, 1 << len(swappable)):
+        parts = list(tokens)
+        for bit, (idx, _, swapped) in enumerate(swappable):
+            if mask & (1 << bit):
+                parts[idx] = swapped
+        variants.append(" ".join(parts))
+    return variants
 
 
 def search(con, query):
     q = query.strip()
     rows, form_for = [], {}
-    # Each dictionary resolves the word on its own: "things" being a headword in
-    # one of them must not stop the others from trying "thing".
-    for form in [q, *base_forms(q)]:
-        for row in lookup(con, form):
-            if form != q and row[0] not in ENGLISH_HEADWORDS:
+
+    def collect(found, form, allowed=None):
+        added = set()
+        for row in found:
+            if allowed is not None and row[0] not in allowed:
                 continue
-            if form_for.setdefault(row[0], form) == form:
-                rows.append(row)
+            if row[0] in form_for and row[0] not in added:
+                continue
+            form_for[row[0]] = form
+            added.add(row[0])
+            rows.append(row)
+
+    # Exact spellings first (original query, then Vietnamese i/y variants) so
+    # an exact tone match like "ắc qui" or "chí lý" beats a folded match like
+    # "ác quỷ" or "chi li". Single-token ASCII words that already matched an
+    # English dictionary ("by", "my", "hi") skip i/y rewriting.
+    exact_q = lookup_exact(con, q)
+    collect(exact_q, q)
+    matched_english = any(row[0] in ENGLISH_HEADWORDS for row in exact_q)
+    allow_iy = not (matched_english and " " not in q and q.isascii())
+    iy_variants = vietnamese_iy_variants(q) if allow_iy else []
+    for variant in iy_variants:
+        collect(lookup_exact(con, variant), variant, VIETNAMESE_HEADWORDS)
+
+    # Fall back to diacritic-folded matches only when the exact query had no hit.
+    if not exact_q:
+        collect(lookup_folded(con, q), q)
+        for variant in iy_variants:
+            collect(lookup_folded(con, variant), variant, VIETNAMESE_HEADWORDS)
+
+    # Each English dictionary also resolves inflections independently: "things"
+    # being a headword in one must not stop another from falling back to "thing".
+    for form in base_forms(q):
+        collect(lookup(con, form), form, ENGLISH_HEADWORDS)
+
     if rows:
         rows.sort(key=lambda row: DICT_ORDER.get(row[0], len(DICT_ORDER)))
         return rows, [], form_for[rows[0][0]]
@@ -492,8 +552,14 @@ _SYLLABLES = None
 
 
 def is_hanviet_reading(query):
-    """A single syllable that some Han character is actually read as."""
-    return " " not in query and query.lower() in load_syllables()
+    """A single syllable that some Han character is actually read as.
+    ASCII acronyms and mixed-case brands ('UI', 'AI', 'DAO', 'xAI') are
+    excluded so they can still reach Wikipedia."""
+    return (
+        " " not in query
+        and not _has_acronym_or_mixed_case(query)
+        and query.lower() in load_syllables()
+    )
 
 
 def parse_hvdic(page):
@@ -614,16 +680,33 @@ def hvdic_entry(query):
     return {"chars": [], **entry, "url": url}
 
 
-def wants_wikipedia(rows):
+def _has_acronym_or_mixed_case(query):
+    """True for ASCII queries with internal uppercase ('xAI') or single-word
+    all-caps ('UI', 'TUI') — brands and acronyms that can collide with a
+    Việt-Anh headword via case or diacritic folding."""
+    q = query.strip()
+    if not q or not q.isascii():
+        return False
+    tokens = q.split()
+    if any(any(c.isupper() for c in t[1:]) and any(c.islower() for c in t) for t in tokens):
+        return True
+    letters = [c for c in q if c.isalpha()]
+    return len(tokens) == 1 and len(letters) >= 2 and all(c.isupper() for c in letters)
+
+
+def wants_wikipedia(rows, query=""):
     """English Wikipedia is only worth asking about English words.
 
     A query that resolved only in a Vietnamese-headword dictionary is a Vietnamese
     word, and English Wikipedia answers those with whatever article happens to
     mention them: "lợi ích" returns Colostrum, "hạnh phúc" returns Vietnam. A query
     that matched nothing is still worth asking about — that is the Google case.
+
+    ASCII mixed-case brands ("xAI") and single-word acronyms ("UI", "TUI") still
+    ask Wikipedia even when case or diacritic folding hits Việt-Anh ("xài", "úi").
     """
     names = {row[0] for row in rows}
-    return not names or not names.isdisjoint(ENGLISH_HEADWORDS)
+    return not names or not names.isdisjoint(ENGLISH_HEADWORDS) or _has_acronym_or_mixed_case(query)
 
 
 def wiki_summary(query):
@@ -812,7 +895,7 @@ def main():
     # Han text is answered by hvdic; English Wikipedia has nothing useful for it.
     wants_hanviet = has_han(query) or is_hanviet_reading(query)
     hanviet = hvdic_entry(query) if wants_hanviet else None
-    skip_wiki = options.no_wiki or wants_hanviet or not wants_wikipedia(rows)
+    skip_wiki = options.no_wiki or wants_hanviet or not wants_wikipedia(rows, query)
     article = None if skip_wiki else wiki_summary(query)
     print(render(rows, suggestions, query, matched, color, article, hanviet))
 

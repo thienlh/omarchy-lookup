@@ -195,7 +195,7 @@ final class BuildTests: XCTestCase {
             try writeStarDict(paths.base(of: dictionary), [("word", "@word /wɜːd/\n- \(dictionary.name)")])
         }
         try Index.build(paths: paths)
-        let engine = Engine(paths: paths, systemDictionary: EmptySystemDictionary())
+        let engine = Engine(paths: paths, systemDictionary: EmptySystemDictionary(), vietnameseDictionary: EmptySystemDictionary())
         let result = try engine.search("WORD")
         XCTAssertEqual(result.hits.map(\.dictionary), DictionarySpec.all.map(\.name))
         XCTAssertFalse(FileManager.default.fileExists(atPath: paths.database.path + ".tmp"))
@@ -278,6 +278,41 @@ final class SearchTests: XCTestCase {
         XCTAssertEqual(try search(db, "bus").hits, [])
     }
 
+    func testVietnameseIYVariantsMatchVietAnhOnly() throws {
+        let iyDB = try memoryIndex([
+            ("Việt-Anh", "kỹ năng", "- skill"),
+            ("Việt-Anh", "bác sĩ", "- doctor"),
+            ("Việt-Anh", "quy định", "- regulation"),
+            ("Việt-Anh", "ắc qui", "- battery"),
+            ("Việt-Anh", "ác quỷ", "- demon"),
+            ("Việt-Anh", "chí lý", "- reasonable"),
+            ("Việt-Anh", "chi li", "- meticulous"),
+            ("Việt-Anh", "bi", "- marble"),
+            ("Việt-Anh", "mi", "- eyelash"),
+            ("Việt-Anh", "hý", "- neigh"),
+            ("Anh-Việt", "city", "- thành phố"),
+            ("Anh-Việt", "by", "- bởi"),
+            ("Anh-Việt", "my", "- của tôi"),
+            ("Anh-Việt", "hi", "- chào"),
+        ])
+        let result = try search(iyDB, "kĩ năng")
+        XCTAssertEqual(result.hits.map(\.word), ["kỹ năng"])
+        XCTAssertEqual(result.matched, "kỹ năng")
+        XCTAssertEqual(try search(iyDB, "bác sỹ").hits.map(\.word), ["bác sĩ"])
+        XCTAssertEqual(try search(iyDB, "qui định").hits.map(\.word), ["quy định"])
+        // Exact i/y variants beat diacritic-folded matches on earlier candidates.
+        XCTAssertEqual(try search(iyDB, "ắc quy").hits.map(\.word), ["ắc qui"])
+        XCTAssertEqual(try search(iyDB, "chý lí").hits.map(\.word), ["chí lý"])
+        // Ordinary single-token English words must not pick up unrelated Việt-Anh i/y hits.
+        for word in ["by", "my", "hi"] {
+            XCTAssertEqual(try search(iyDB, word).hits.map { "\($0.dictionary):\($0.word)" }, ["Anh-Việt:\(word)"], word)
+        }
+        XCTAssertEqual(vietnameseIYVariants("đố kị"), ["đố kỵ"])
+        XCTAssertEqual(vietnameseIYVariants("tài"), [])
+        XCTAssertEqual(vietnameseIYVariants("lợi ích"), [])
+        XCTAssertEqual(try search(iyDB, "Citi").hits, [])
+    }
+
     func testMissesReturnPrefixSuggestionsShortestFirst() throws {
         let result = try search(db, "charac")
         XCTAssertEqual(result.hits, [])
@@ -291,8 +326,14 @@ final class SearchTests: XCTestCase {
     }
 
     func testWantsWikipedia() {
-        XCTAssertFalse(wantsWikipedia(["Việt-Anh"]))
+        for query in ["", "lợi ích", "Lợi ích", "LỢI ÍCH", "nghien cuu", "Nghien Cuu", "NGHIEN CUU", "xài", "XÀI", "xai", "Xai"] {
+            XCTAssertFalse(wantsWikipedia(["Việt-Anh"], query: query), query)
+        }
+        for query in ["xAI", "XAI", "UI", "TUI", "OpenAI"] {
+            XCTAssertTrue(wantsWikipedia(["Việt-Anh"], query: query), query)
+        }
         XCTAssertFalse(wantsWikipedia(["Nhật-Anh"]))
+        XCTAssertFalse(wantsWikipedia(["Nhật-Anh"], query: "食べる"))
         XCTAssertTrue(wantsWikipedia(["Anh-Việt"]))
         XCTAssertTrue(wantsWikipedia([]))
         XCTAssertTrue(wantsWikipedia(["Việt-Anh", "Anh-Nhật"]))

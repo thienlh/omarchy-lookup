@@ -103,6 +103,6 @@ struct FakeSystemDictionary: SystemDictionaryProviding {
     func contains(_ word: String) -> [String] {
         let matched = lookup(word)
         let names = Set(matched.map(\.dictionary))
-        return [DictionarySpec.englishJapanese, DictionarySpec.japaneseEnglish].filter(names.contains)
+        return DictionarySpec.displayOrder.filter(names.contains)
     }
 }
