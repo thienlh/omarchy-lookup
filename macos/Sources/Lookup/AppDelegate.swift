@@ -20,7 +20,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        item.button?.image = NSImage(systemSymbolName: "character.book.closed", accessibilityDescription: "Lookup")
+        item.button?.image = Self.statusBarIcon()
         item.menu = statusMenu()
         item.behavior = .removalAllowed
         statusItem = item
@@ -201,6 +201,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     // MARK: - Menus
+
+    /// The `book.closed` symbol with a rounded "V" on the cover instead of
+    /// `character.book.closed`'s "A", matched to the menu bar's 13pt medium metrics.
+    private static func statusBarIcon() -> NSImage? {
+        let config = NSImage.SymbolConfiguration(pointSize: 13, weight: .medium)
+        guard let book = NSImage(systemSymbolName: "book.closed", accessibilityDescription: nil)?
+            .withSymbolConfiguration(config)
+        else { return nil }
+        let image = NSImage(size: book.size, flipped: false) { rect in
+            book.draw(in: rect)
+            let fontSize = rect.height * 0.45
+            let base = NSFont.systemFont(ofSize: fontSize, weight: .semibold)
+            let font = base.fontDescriptor.withDesign(.rounded).flatMap { NSFont(descriptor: $0, size: fontSize) } ?? base
+            let line = CTLineCreateWithAttributedString(NSAttributedString(string: "V", attributes: [
+                .font: font,
+                .foregroundColor: NSColor.black,
+            ]))
+            let bounds = CTLineGetBoundsWithOptions(line, .useGlyphPathBounds)
+            guard let ctx = NSGraphicsContext.current?.cgContext else { return true }
+            let center = CGPoint(x: rect.minX + rect.width * (7.75 / 14.0), y: rect.minY + rect.height * (9.5 / 16.0))
+            ctx.textPosition = CGPoint(x: center.x - bounds.midX, y: center.y - bounds.midY)
+            CTLineDraw(line, ctx)
+            return true
+        }
+        image.isTemplate = true
+        image.accessibilityDescription = "Lookup"
+        return image
+    }
 
     private func statusMenu() -> NSMenu {
         let menu = NSMenu()
