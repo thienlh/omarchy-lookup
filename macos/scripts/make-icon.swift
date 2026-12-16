@@ -33,7 +33,7 @@ func draw(_ size: Int) -> Data {
         NSColor(srgbRed: 0.62, green: 0.08, blue: 0.14, alpha: 1),
     ])!.draw(in: shape, angle: -90)
 
-    // "Aa" over "字": the three scripts the app reads.
+    // "Aa" over "善" (Thiện).
     let paragraph = NSMutableParagraphStyle()
     paragraph.alignment = .center
     let serif = NSFont.systemFont(ofSize: s * 0.36, weight: .semibold).fontDescriptor.withDesign(.serif)
@@ -41,7 +41,7 @@ func draw(_ size: Int) -> Data {
     let latin = NSAttributedString(string: "Aa", attributes: [
         .font: serif, .foregroundColor: NSColor.white, .paragraphStyle: paragraph,
     ])
-    let han = NSAttributedString(string: "字", attributes: [
+    let han = NSAttributedString(string: "善", attributes: [
         .font: NSFont.systemFont(ofSize: s * 0.2, weight: .medium),
         .foregroundColor: NSColor(srgbRed: 1, green: 0.84, blue: 0.45, alpha: 1), .paragraphStyle: paragraph,
     ])
