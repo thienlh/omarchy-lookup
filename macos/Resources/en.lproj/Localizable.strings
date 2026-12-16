@@ -98,6 +98,8 @@
 "settings.online.footer" = "The offline dictionaries always come first. With these on, your lookups are also sent to English Wikipedia and hvdic.thivien.net.";
 
 "settings.dictionaries.header" = "Dictionaries";
+"settings.dictionaries.vietnamese" = "Vietnamese–English";
+"settings.dictionaries.vietnameseFootnote" = "Enable “Vietnamese - English” in Dictionary.app Settings to fall back to Lạc Việt when the index has no entry.";
 "settings.dictionaries.japanese" = "Japanese–English";
 "settings.dictionaries.openDictionary" = "Open Dictionary…";
 "settings.dictionaries.japaneseFootnote" = "Enable “Japanese - English” in Dictionary.app Settings to look up Japanese.";

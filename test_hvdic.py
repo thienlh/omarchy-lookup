@@ -120,14 +120,14 @@ class TestParseHvdicSearch(unittest.TestCase):
 
 class TestHanVietGate(unittest.TestCase):
     def setUp(self):
-        self.enterContext(mock.patch.object(app, "_SYLLABLES", {"nhất", "lam", "học", "a"}))
+        self.enterContext(mock.patch.object(app, "_SYLLABLES", {"nhất", "lam", "học", "a", "ui"}))
 
     def test_recognises_a_reading(self):
-        for word in ("nhất", "lam", "Học", "NHẤT"):
+        for word in ("nhất", "lam", "Học", "NHẤT", "ui"):
             self.assertTrue(app.is_hanviet_reading(word), word)
 
     def test_rejects_non_readings_and_phrases(self):
-        for word in ("happy", "serendipity", "lợi ích", "nhất lam", ""):
+        for word in ("happy", "serendipity", "lợi ích", "nhất lam", "UI", "xAI", ""):
             self.assertFalse(app.is_hanviet_reading(word), word)
 
     def test_a_missing_syllable_file_disables_the_gate(self):

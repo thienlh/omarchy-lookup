@@ -171,9 +171,11 @@ the highest-priority dictionary used.
 
 ## When Wikipedia is consulted
 
-`wants_wikipedia(rows)` gates the inline section. English Wikipedia is asked only when
-the query resolved in an English-headword dictionary, or in none at all — the second
-case is the point of the feature ("Google" is in no dictionary).
+`wants_wikipedia(rows, query)` gates the inline section. English Wikipedia is asked
+only when the query resolved in an English-headword dictionary, or in none at all —
+the second case is the point of the feature ("Google" is in no dictionary) — or when
+an ASCII query has mixed-case brand or single-word acronym casing (`xAI`, `TUI`), so
+folding to a Việt-Anh headword (`xài`, `tui`) does not hide Wikipedia.
 
 A query that resolved **only** in Việt-Anh is a Vietnamese word, and English Wikipedia
 answers those with whatever article happens to mention them: `lợi ích` returned

@@ -43,6 +43,8 @@ public struct DictionarySpec: Sendable, Equatable {
         case tarball(String, sha256: String)
     }
 
+    public static let englishVietnamese = "Anh-Việt"
+    public static let vietnameseEnglish = "Việt-Anh"
     public static let englishJapanese = "Anh-Nhật"
     public static let japaneseEnglish = "Nhật-Anh"
 
@@ -55,10 +57,10 @@ public struct DictionarySpec: Sendable, Equatable {
 
     public static let all: [DictionarySpec] = [
         DictionarySpec(
-            name: "Anh-Việt", base: "en-vi/star_anhviet", headwords: "en",
+            name: englishVietnamese, base: "en-vi/star_anhviet", headwords: "en",
             source: .files("https://raw.githubusercontent.com/dynamotn/stardict-vi/master/en-vi/star_anhviet")),
         DictionarySpec(
-            name: "Việt-Anh", base: "vi-en/star_vietanh", headwords: "vi",
+            name: vietnameseEnglish, base: "vi-en/star_vietanh", headwords: "vi",
             source: .files("https://raw.githubusercontent.com/dynamotn/stardict-vi/master/vi-en/star_vietanh")),
     ]
 
@@ -77,6 +79,9 @@ public struct DictionarySpec: Sendable, Equatable {
     /// Also used to gate English Wikipedia lookups.
     public static let englishHeadwords: Set<String> = Set(
         all.filter { $0.headwords == "en" }.map(\.name) + [englishJapanese])
+
+    public static let vietnameseHeadwords: Set<String> = Set(
+        all.filter { $0.headwords == "vi" }.map(\.name))
 }
 
 public let starDictExtensions = [".ifo", ".idx", ".dict.dz"]

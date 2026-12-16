@@ -98,6 +98,8 @@
 "settings.online.footer" = "Từ điển offline luôn đứng trước. Khi bật, từ bạn tra cũng được gửi tới Wikipedia tiếng Anh và hvdic.thivien.net.";
 
 "settings.dictionaries.header" = "Từ điển";
+"settings.dictionaries.vietnamese" = "Anh-Việt / Việt-Anh";
+"settings.dictionaries.vietnameseFootnote" = "Bật “Vietnamese - English” trong cài đặt của ứng dụng Từ điển (Dictionary.app) để tra thêm bằng Lạc Việt khi chỉ mục không có từ.";
 "settings.dictionaries.japanese" = "Anh-Nhật / Nhật-Anh";
 "settings.dictionaries.openDictionary" = "Mở Từ điển…";
 "settings.dictionaries.japaneseFootnote" = "Bật “Japanese - English” trong cài đặt của ứng dụng Từ điển (Dictionary.app) để tra tiếng Nhật.";

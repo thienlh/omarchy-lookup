@@ -204,8 +204,10 @@ public actor HanVietClient {
     /// A single syllable that some Han character is actually read as. Nôm
     /// readings make a few English words ("run", "can") pass too; a wasted,
     /// cached lookup is the better trade than dropping real readings.
+    /// ASCII acronyms and mixed-case brands ("UI", "AI", "DAO", "xAI") are
+    /// excluded so they can still reach Wikipedia.
     public func isReading(_ query: String) -> Bool {
-        guard !query.contains(" "), let syllables = loadSyllables() else { return false }
+        guard !query.contains(" "), !hasAcronymOrMixedCase(query), let syllables = loadSyllables() else { return false }
         return syllables.contains(query.lowercased())
     }
 
@@ -310,7 +312,8 @@ extension Engine {
         let isHanViet = await hanViet.wants(result.query)
         return OnlinePlan(
             hanViet: sources.hanViet && isHanViet,
-            wikipedia: sources.wikipedia && !isHanViet && !hasKana(result.query) && wantsWikipedia(result.dictionaries))
+            wikipedia: sources.wikipedia && !isHanViet && !hasKana(result.query)
+                && wantsWikipedia(result.dictionaries, query: result.query))
     }
 }
 
