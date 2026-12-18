@@ -114,11 +114,12 @@ On first launch it offers to download the dictionaries (~12 MB) and builds its o
 - **Services › Look Up in Lookup** (right-click a selection, or the app menu) works in most
   apps with no permission at all. You can bind a key to it in System Settings › Keyboard ›
   Keyboard Shortcuts › Services.
-- **Type into the panel.** Results update as you type; the online sections arrive after a
-  short pause. With nothing typed it lists your recent words, and when a word isn't in
-  any dictionary it lists the headwords it starts plus an option to search online.
-  <kbd>↑</kbd><kbd>↓</kbd> move through the list, <kbd>↩</kbd> opens, <kbd>⌘↩</kbd>
-  opens the Wikipedia or hvdic page, and the footer always shows which keys apply.
+- **Type into the panel.** Offline results update as you type; pressing <kbd>↩</kbd>
+  (or looking up a selection) also fetches Wikipedia and hvdic. With nothing typed it
+  lists your recent words, and when a word isn't in any dictionary it lists the headwords
+  it starts. <kbd>↑</kbd><kbd>↓</kbd> move through the list, <kbd>↩</kbd> opens,
+  <kbd>⌘↩</kbd> searches Google for any query, <kbd>⌘⇧↩</kbd> opens the Wikipedia or
+  hvdic page, and the footer always shows which keys apply.
 - **From anywhere else:** `open lookup:serendipity` works from Shortcuts, Raycast, Alfred
   or a script.
 

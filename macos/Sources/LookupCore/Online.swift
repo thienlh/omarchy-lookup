@@ -317,6 +317,18 @@ extension Engine {
     }
 }
 
+// MARK: - Google
+
+public enum Google {
+    static let baseURL = "https://www.google.com/search"
+
+    public static func searchURL(for query: String) -> URL? {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        return URL(string: baseURL + "?" + queryString([("q", trimmed)]))
+    }
+}
+
 // MARK: - Word links
 
 /// Links inside a rendered entry that look up another word rather than open a

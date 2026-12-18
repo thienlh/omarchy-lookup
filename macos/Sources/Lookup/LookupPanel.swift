@@ -50,7 +50,7 @@ final class LookupPanel: NSPanel {
         case "a": #selector(NSText.selectAll(_:))
         case "z": shift ? Selector(("redo:")) : Selector(("undo:"))
         case "f", "g": #selector(NSResponder.performTextFinderAction(_:))
-        case "\r": #selector(LookupController.openSource(_:))
+        case "\r", "\u{3}": shift ? #selector(LookupController.openSource(_:)) : #selector(LookupController.searchGoogle(_:))
         case ",": #selector(AppDelegate.showSettings(_:))
         case "q": #selector(NSApplication.terminate(_:))
         default: nil
@@ -414,6 +414,9 @@ final class LookupController: NSObject, NSTextFieldDelegate, NSTextViewDelegate,
         do {
             found = try engine.search(q)
         } catch {
+            result = nil
+            hanViet = nil
+            article = nil
             showEntry(renderer.message(L("panel.error.readIndex", "Could not read the index"), error.localizedDescription))
             return
         }
@@ -434,63 +437,66 @@ final class LookupController: NSObject, NSTextFieldDelegate, NSTextViewDelegate,
             // goes, even for the same word.
             if !plan.hanViet { hanViet = nil }
             if !plan.wikipedia { article = nil }
-            let pending = (plan.hanViet && hanViet == nil) || (plan.wikipedia && article == nil)
-            present(pending: pending, resetScroll: changed)
+            let fetchHanViet = plan.hanViet && hanViet == nil
+            let fetchWikipedia = plan.wikipedia && article == nil
+            let pending = commit && (fetchHanViet || fetchWikipedia)
+            present(pending: pending, committed: commit, resetScroll: changed)
             guard pending else { return }
-            // While typing, wait for a pause before asking the network.
-            if !commit {
-                try? await Task.sleep(for: .milliseconds(450))
-                if Task.isCancelled { return }
-            }
             spinner.startAnimation(nil)
             defer { if !Task.isCancelled { spinner.stopAnimation(nil) } }
             await withTaskGroup(of: Void.self) { group in
-                if plan.hanViet {
+                if fetchHanViet {
                     group.addTask { @MainActor [engine = self.engine] in
                         let entry = await engine.hanViet.entry(q)
                         guard !Task.isCancelled else { return }
                         self.hanViet = entry
-                        self.present(pending: true, resetScroll: false)
+                        self.present(pending: true, committed: true, resetScroll: false)
                     }
                 }
-                if plan.wikipedia {
+                if fetchWikipedia {
                     group.addTask { @MainActor in
                         let summary = await Wikipedia.summary(q)
                         guard !Task.isCancelled else { return }
                         self.article = summary
-                        self.present(pending: true, resetScroll: false)
+                        self.present(pending: true, committed: true, resetScroll: false)
                     }
                 }
             }
-            if !Task.isCancelled { present(pending: false, resetScroll: false) }
+            if !Task.isCancelled { present(pending: false, committed: true, resetScroll: false) }
         }
     }
 
     /// Anything to read goes in the entry view. With nothing to read yet, the
-    /// panel offers choices instead: search online, or a headword the query
-    /// starts. Only with neither does it say "not found".
-    private func present(pending: Bool, resetScroll: Bool) {
+    /// panel offers headword suggestions if any match the prefix; otherwise it
+    /// shows the entry view (prompt to press ↩, loading status, or "not found")
+    /// with a Google link.
+    private func present(pending: Bool, committed: Bool, resetScroll: Bool) {
         guard let result else { return }
         if !result.hits.isEmpty || hanViet != nil || article != nil {
-            showEntry(renderer.result(result, hanViet: hanViet, article: article, pending: pending), resetScroll: resetScroll)
+            showEntry(renderer.result(result, hanViet: hanViet, article: article), resetScroll: resetScroll)
             return
-        }
-        var rows: [ListRow] = []
-        if pending {
-            rows.append(.searchOnline(query: result.query, sources: sourceNames))
         }
         if !result.suggestions.isEmpty {
             let details = engine.dictionaries(for: result.suggestions)
-            rows.append(.header(pending ? L("panel.list.suggestions", "Suggestions")
-                                : L("panel.list.didYouMean", "No “%@” — did you mean", result.query)))
+            var rows: [ListRow] = [
+                .header(committed && !pending
+                        ? L("panel.list.didYouMean", "No “%@” — did you mean", result.query)
+                        : L("panel.list.suggestions", "Suggestions")),
+            ]
             rows += result.suggestions.map {
                 .word($0, query: result.query, detail: details[$0]?.joined(separator: " · ") ?? "", recent: false)
             }
-        }
-        if rows.isEmpty {
-            showEntry(renderer.result(result, hanViet: nil, article: nil, pending: false))
-        } else {
             showList(rows)
+        } else {
+            let status: Renderer.EmptyStatus = if pending {
+                .asking(sourceNames)
+            } else if !committed && plan.any {
+                .pressReturn(sourceNames)
+            } else {
+                .notFound
+            }
+            let fallback = googleSearchURL ?? Google.searchURL(for: result.query)
+            showEntry(renderer.result(result, hanViet: nil, article: nil, emptyStatus: status, googleURL: fallback))
         }
     }
 
@@ -511,8 +517,12 @@ final class LookupController: NSObject, NSTextFieldDelegate, NSTextViewDelegate,
         entryScroll.reflectScrolledClipView(entryScroll.contentView)
     }
 
-    private func showList(_ rows: [ListRow]) {
-        if rows != list.rows { list.rows = rows }
+    private func showList(_ rows: [ListRow], resetSelection: Bool = false) {
+        if rows != list.rows {
+            list.rows = rows
+        } else if resetSelection || mode != .list {
+            list.resetSelection()
+        }
         setMode(.list)
         fit()
         listScroll.contentView.scroll(to: NSPoint(x: 0, y: -Self.headerHeight))
@@ -528,15 +538,13 @@ final class LookupController: NSObject, NSTextFieldDelegate, NSTextViewDelegate,
         let details = engine.dictionaries(for: words)
         showList([.header(L("panel.list.recent", "Recent"))] + words.map {
             .word($0, query: "", detail: details[$0]?.joined(separator: " · ") ?? "", recent: true)
-        })
+        }, resetSelection: true)
     }
 
     private func open(_ row: ListRow) {
         switch row {
         case .header:
             return
-        case .searchOnline:
-            lookUp(commit: true)
         case .word(let word, _, _, _):
             field.stringValue = word
             lookUp(commit: true)
@@ -544,7 +552,21 @@ final class LookupController: NSObject, NSTextFieldDelegate, NSTextViewDelegate,
         }
     }
 
-    /// ⌘↩: the page an online section came from.
+    private var googleSearchURL: URL? {
+        guard mode != .setup else { return nil }
+        return Google.searchURL(for: field.stringValue)
+    }
+
+    /// ⌘↩: search the current input on Google.
+    @objc func searchGoogle(_ sender: Any?) {
+        guard let url = googleSearchURL else {
+            NSSound.beep()
+            return
+        }
+        NSWorkspace.shared.open(url)
+    }
+
+    /// ⌘⇧↩: the page an online section came from.
     @objc func openSource(_ sender: Any?) {
         guard mode == .entry, let url = article?.url ?? hanViet?.url else {
             NSSound.beep()
@@ -567,24 +589,22 @@ final class LookupController: NSObject, NSTextFieldDelegate, NSTextViewDelegate,
 
     private func updateFooter() {
         let close = Footer.Hint(label: L("footer.close", "Close"), keys: "esc")
+        let google = Footer.Hint(label: L("footer.searchGoogle", "Search Google"), keys: "⌘↩",
+                                 available: googleSearchURL != nil)
         switch mode {
         case .setup:
             footer.hints = [Footer.Hint(label: L("footer.download", "Download"), keys: "↩", available: setupTask == nil), close]
         case .list:
-            let open: Footer.Hint = switch list.selectedRow {
-            case .searchOnline: Footer.Hint(label: L("footer.searchOnline", "Search online"), keys: "↩")
-            case .word: Footer.Hint(label: L("footer.lookUp", "Look up"), keys: "↩")
-            default: Footer.Hint(label: L("footer.lookUp", "Look up"), keys: "↩", available: false)
-            }
-            footer.hints = [Footer.Hint(label: L("footer.select", "Select"), keys: "↑↓"), open, close]
+            let open = Footer.Hint(label: L("footer.lookUp", "Look up"), keys: "↩",
+                                   available: list.selectedRow?.isSelectable == true || !query.isEmpty)
+            footer.hints = [Footer.Hint(label: L("footer.select", "Select"), keys: "↑↓"), open, google, close]
         case .entry:
             let source = article != nil ? "Wikipedia" : (hanViet != nil ? "hvdic" : nil)
-            footer.hints = [
-                Footer.Hint(label: source.map { L("footer.openSource", "Open %@", $0) }
-                                ?? L("footer.openPage", "Open page"),
-                            keys: "⌘↩", available: source != nil),
-                close,
-            ]
+            let openSource = Footer.Hint(
+                label: source.map { L("footer.openSource", "Open %@", $0) } ?? L("footer.openPage", "Open page"),
+                keys: "⌘⇧↩",
+                available: source != nil)
+            footer.hints = [openSource, google, close]
         }
     }
 
@@ -626,6 +646,7 @@ final class LookupController: NSObject, NSTextFieldDelegate, NSTextViewDelegate,
     func controlTextDidChange(_ notification: Notification) {
         clearButton.isHidden = field.stringValue.isEmpty
         guard engine.hasIndex, setupTask == nil else { return }
+        updateFooter()
         lookUp(commit: false)
     }
 
