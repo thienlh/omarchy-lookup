@@ -361,15 +361,17 @@ The panel shows one of three things (`LookupController.Mode`):
 - **An entry** whenever there is something to read: a dictionary hit, or an
   online section that has arrived.
 - **A list** when there is a choice instead. With an empty field it shows Recent.
-  When nothing matches, it shows "search online" (while a source is pending) and
-  the headwords the query is a prefix of. The typed prefix is highlighted with
+  When nothing matches, it shows the headwords the query is a prefix of. Online
+  sources (Wikipedia and hvdic) only fetch on commit (selection lookup, clicking a
+  suggestion, or pressing ↩), not while typing. The typed prefix is highlighted with
   `matchedPrefixLength`, which ignores diacritics. The right-hand column comes from
   `Engine.dictionaries(for:)`.
 - **Setup** until the index exists.
 
 Typing focus never leaves the field. ↑↓ drive the list (or scroll an entry), ↩
-opens the selected row, ⌘↩ opens the online section's page. The list highlight
-is a muted accent with normal text colour. It deliberately avoids the emphasized
+opens the selected row, ⌘↩ searches Google for any non-empty query, and ⌘⇧↩ opens
+the online section's page. The list highlight is a muted accent with normal text
+colour. It deliberately avoids the emphasized
 row style: that turns text white, which is unreadable on the pale tint in light
 mode. Cells are told directly when they are highlighted, so the matched letters
 drop their tint there.

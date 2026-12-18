@@ -29,24 +29,26 @@
 "panel.list.suggestions" = "Gợi ý";
 "panel.list.didYouMean" = "Không có “%@” — gợi ý";
 "panel.list.recent" = "Gần đây";
-"panel.list.searchOnline" = "Tìm “%@” trực tuyến";
 
 /* Footer */
 "footer.close" = "Đóng";
 "footer.download" = "Tải về";
-"footer.searchOnline" = "Tìm trực tuyến";
 "footer.lookUp" = "Tra";
 "footer.select" = "Chọn";
 "footer.openSource" = "Mở %@";
 "footer.openPage" = "Mở trang";
+"footer.searchGoogle" = "Tìm trên Google";
 "footer.unavailable" = "(không dùng được)";
 
 /* Entry renderer */
 "entry.notFound" = "không tìm thấy";
+"entry.askingSource" = "đang hỏi %@…";
+"entry.pressReturnToAsk" = "nhấn ↩ để hỏi %@";
 "entry.didYouMean" = "Có phải bạn tìm";
 "entry.hanVietReading" = "Hán-Việt · âm %@";
 "entry.lookUpWord" = "Tra %@";
 "entry.readOnWikipedia" = "Đọc trên Wikipedia";
+"entry.searchGoogle" = "Tìm trên Google";
 "entry.empty.title" = "Gõ một từ để tra";
 "entry.empty.detail" = "Hoặc chọn chữ ở bất cứ đâu rồi bấm phím tắt, hay dùng Dịch vụ › Tra trong Lookup.";
 

@@ -34,23 +34,42 @@ struct Renderer {
         return style
     }
 
+    enum EmptyStatus {
+        case notFound
+        case pressReturn(String)
+        case asking(String)
+    }
+
     // MARK: - Sections
 
-    func result(_ result: SearchResult, hanViet: HanVietEntry?, article: Article?, pending: Bool) -> NSAttributedString {
+    func result(_ result: SearchResult, hanViet: HanVietEntry?, article: Article?,
+                emptyStatus: EmptyStatus = .notFound, googleURL: URL? = nil) -> NSAttributedString
+    {
         let out = NSMutableAttributedString()
         if !result.hits.isEmpty && result.matched.lowercased() != result.query.lowercased() {
             out.append(line("\(result.query) → \(result.matched)", font: small, color: .secondaryLabelColor,
                             style: paragraph(after: 10)))
         }
         if result.hits.isEmpty {
-            if hanViet == nil && article == nil && !pending {
+            if hanViet == nil && article == nil {
+                let status = switch emptyStatus {
+                case .asking(let sources) where !sources.isEmpty:
+                    L("entry.askingSource", "asking %@…", sources)
+                case .pressReturn(let sources) where !sources.isEmpty:
+                    L("entry.pressReturnToAsk", "press ↩ for %@", sources)
+                default:
+                    L("entry.notFound", "not found")
+                }
                 let notFound = NSMutableAttributedString(
                     string: result.query, attributes: [.font: serif(22), .foregroundColor: NSColor.labelColor])
                 notFound.append(NSAttributedString(
-                    string: "  \(L("entry.notFound", "not found"))\n",
+                    string: "  \(status)\n",
                     attributes: [.font: body, .foregroundColor: NSColor.secondaryLabelColor]))
                 notFound.addAttribute(.paragraphStyle, value: paragraph(after: 10), range: NSRange(location: 0, length: notFound.length))
                 out.append(notFound)
+                if result.suggestions.isEmpty, let googleURL {
+                    out.append(source(L("entry.searchGoogle", "Search on Google"), googleURL))
+                }
             }
             if !result.suggestions.isEmpty {
                 out.append(line(L("entry.didYouMean", "Did you mean"), font: small, color: .secondaryLabelColor,

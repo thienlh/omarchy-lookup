@@ -29,24 +29,26 @@
 "panel.list.suggestions" = "Suggestions";
 "panel.list.didYouMean" = "No “%@” — did you mean";
 "panel.list.recent" = "Recent";
-"panel.list.searchOnline" = "Search “%@” online";
 
 /* Footer */
 "footer.close" = "Close";
 "footer.download" = "Download";
-"footer.searchOnline" = "Search online";
 "footer.lookUp" = "Look up";
 "footer.select" = "Select";
 "footer.openSource" = "Open %@";
 "footer.openPage" = "Open page";
+"footer.searchGoogle" = "Search Google";
 "footer.unavailable" = "(unavailable)";
 
 /* Entry renderer */
 "entry.notFound" = "not found";
+"entry.askingSource" = "asking %@…";
+"entry.pressReturnToAsk" = "press ↩ for %@";
 "entry.didYouMean" = "Did you mean";
 "entry.hanVietReading" = "Hán-Việt · reading %@";
 "entry.lookUpWord" = "Look up %@";
 "entry.readOnWikipedia" = "Read on Wikipedia";
+"entry.searchGoogle" = "Search on Google";
 "entry.empty.title" = "Type a word to look it up";
 "entry.empty.detail" = "Or select text anywhere and press the shortcut, or use Services › Look Up in Lookup.";
 

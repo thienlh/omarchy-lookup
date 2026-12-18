@@ -3,10 +3,9 @@ import LookupCore
 
 /// What the panel offers when there is a choice to make rather than an entry
 /// to read: recent words with an empty field, and when the query matches no
-/// headword, a way to search online plus the headwords it is a prefix of.
+/// headword, the headwords it is a prefix of.
 enum ListRow: Equatable {
     case header(String)
-    case searchOnline(query: String, sources: String)
     case word(String, query: String, detail: String, recent: Bool)
 
     var isSelectable: Bool {
@@ -31,8 +30,20 @@ final class ResultList: NSObject, NSTableViewDataSource, NSTableViewDelegate {
     let tableView = NSTableView()
     var rows: [ListRow] = [] {
         didSet {
+            let index = tableView.selectedRow
+            let previous = oldValue.indices.contains(index) ? oldValue[index] : nil
             tableView.reloadData()
-            select(rows.firstIndex(where: \.isSelectable))
+            // Only preserve an explicit suggestion selection across a header refresh
+            // for the same query; Recent lists always start at the most recent item.
+            if case .word(let word, let query, _, false) = previous,
+               let kept = rows.firstIndex(where: {
+                   if case .word(let w, let q, _, false) = $0 { w == word && q == query } else { false }
+               })
+            {
+                select(kept)
+            } else {
+                resetSelection()
+            }
         }
     }
 
@@ -77,19 +88,35 @@ final class ResultList: NSObject, NSTableViewDataSource, NSTableViewDelegate {
         rows.reduce(0) { $0 + height(of: $1) }
     }
 
-    /// Move the highlight, skipping section headers, clamped at either end.
+    /// Recent lists select the most recent word; suggestions start unselected
+    /// so Return commits the typed field unless the user navigates or clicks.
+    func resetSelection() {
+        let isRecent = rows.contains { if case .word(_, _, _, true) = $0 { true } else { false } }
+        select(isRecent ? rows.firstIndex(where: \.isSelectable) : nil)
+    }
+
+    /// Move the highlight, skipping section headers. On suggestions, stepping up
+    /// past the first row clears the selection so Return commits the field again.
     func move(_ step: Int) {
         var index = tableView.selectedRow
+        if index < 0 {
+            guard step > 0 else { return }
+            index = -1
+        }
         repeat {
             index += step
         } while rows.indices.contains(index) && !rows[index].isSelectable
-        guard rows.indices.contains(index) else { return }
-        select(index)
+        if rows.indices.contains(index) {
+            select(index)
+        } else if step < 0, case .word(_, _, _, false) = selectedRow {
+            select(nil)
+        }
     }
 
     private func select(_ index: Int?) {
         guard let index else {
             tableView.deselectAll(nil)
+            markHighlighted()
             onSelectionChange()
             return
         }
@@ -145,17 +172,6 @@ final class ResultList: NSObject, NSTableViewDataSource, NSTableViewDelegate {
             label.textColor = .secondaryLabelColor
             return RowCell(icon: nil, title: NSAttributedString(attributedString: label.attributedStringValue),
                            detail: nil, header: true)
-        case .searchOnline(let query, let sources):
-            let template = L("panel.list.searchOnline", "Search “%@” online")
-            let title = NSMutableAttributedString()
-            if let range = template.range(of: "%@") {
-                title.append(NSAttributedString(string: String(template[..<range.lowerBound]), attributes: Self.plain))
-                title.append(NSAttributedString(string: query, attributes: Self.matched))
-                title.append(NSAttributedString(string: String(template[range.upperBound...]), attributes: Self.plain))
-            } else {
-                title.append(NSAttributedString(string: template, attributes: Self.plain))
-            }
-            return RowCell(icon: "globe", title: title, detail: sources, header: false)
         case .word(let word, let query, let detail, let recent):
             let title = NSMutableAttributedString(string: word, attributes: Self.plain)
             let matched = matchedPrefixLength(word, query)

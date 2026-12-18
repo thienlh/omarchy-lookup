@@ -237,6 +237,23 @@ final class WikipediaTests: XCTestCase {
     }
 }
 
+final class GoogleTests: XCTestCase {
+    func testSearchURLEncodesSpecialCharactersAndUnicode() {
+        XCTAssertEqual(Google.searchURL(for: "omarchy")?.absoluteString, "https://www.google.com/search?q=omarchy")
+        XCTAssertEqual(Google.searchURL(for: "  C++ & Swift?  ")?.absoluteString,
+                       "https://www.google.com/search?q=C%2B%2B%20%26%20Swift%3F")
+        XCTAssertEqual(Google.searchURL(for: "Đà Nẵng")?.absoluteString,
+                       "https://www.google.com/search?q=%C4%90%C3%A0%20N%E1%BA%B5ng")
+        XCTAssertEqual(Google.searchURL(for: "學")?.absoluteString,
+                       "https://www.google.com/search?q=%E5%AD%B8")
+    }
+
+    func testBlankInputHasNoSearchURL() {
+        XCTAssertNil(Google.searchURL(for: ""))
+        XCTAssertNil(Google.searchURL(for: "   \n\t  "))
+    }
+}
+
 func XCTUnwrapAsync<T>(_ value: T?, file: StaticString = #filePath, line: UInt = #line) async throws -> T {
     try XCTUnwrap(value, file: file, line: line)
 }
